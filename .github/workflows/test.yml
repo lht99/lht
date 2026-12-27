@@ -22,7 +22,12 @@ jobs:
       - name: Real WireGuard, gateway and client each behind a NAT
         run: |
           sudo apt-get update -q && sudo apt-get install -yq wireguard-tools iptables
-          sudo bash tests/netns.sh
+          sudo bash tests/netns.sh > punch.txt 2>&1 || FAILED=1
+          cat punch.txt
+          if [ -n "$FAILED" ]; then  # Shown on the page of the run, also without signing in.
+            grep -v '^+' punch.txt | tail -c 3500 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' | sed 's/^/::error::/'; echo
+            exit 1
+          fi
   container:
     runs-on: ubuntu-latest
     steps:
