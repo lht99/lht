@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LHTunnel</title>
+<link rel="stylesheet" href="/style.css">
+<body>
+<nav aria-label="Menu">
+  <strong>LHTunnel</strong>
+  <a href="/#clients">Client</a>
+  <a href="/#add">Thêm máy</a>
+  <a href="/punch">Punch</a>
+  <a href="/my-ip">Xem IP</a>
+  <a href="/guide">Hướng dẫn</a>
+  <a href="/#settings">Cài đặt</a>
+</nav>
+<main id="login" hidden>
+  <h1>Đăng nhập</h1>
+  <form>
+    <label for="password">Mật khẩu quản trị</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button>Đăng nhập</button>
+    <p class="error" role="alert"></p>
+  </form>
+</main>
+<main id="first" hidden>
+  <h1>Tạo mật khẩu quản trị</h1>
+  <section>
+    <form>
+      <input type="text" name="username" value="admin" autocomplete="username" hidden>
+      <label for="code">Mã cài đặt (8 số, hiện khi cài xong)</label>
+      <input id="code" inputmode="numeric" pattern="[0-9]{8}" autocomplete="off" required>
+      <label for="pass1">Mật khẩu (từ 10 ký tự)</label>
+      <input id="pass1" type="password" minlength="10" maxlength="200" autocomplete="new-password" required>
+      <label for="pass2">Nhập lại mật khẩu</label>
+      <input id="pass2" type="password" autocomplete="new-password" required>
+      <button>Tạo mật khẩu</button>
+      <p class="note" role="status"></p>
+    </form>
+  </section>
+</main>
+<main id="home" hidden>
+  <p id="problem" class="error" role="alert"></p>
+  <div data-view="clients">
+    <header><h1>Client</h1><a class="button" href="#add">Thêm máy</a></header>
+    <p id="server" class="muted"></p>
+    <section>
+      <p class="muted">Bấm vào tên máy để xem link punch và mã QR.</p>
+      <ul id="list"></ul>
+    </section>
+  </div>
+  <div data-view="add" hidden>
+    <h1>Thêm máy</h1>
+    <section>
+      <form id="add">
+        <fieldset>
+          <legend>Loại máy</legend>
+          <label><input type="radio" name="kind" value="phone" checked> Điện thoại (mã QR)</label>
+          <label><input type="radio" name="kind" value="client"> Windows, Linux, Docker: client</label>
+          <label><input type="radio" name="kind" value="gateway"> Windows, Docker: gateway mới</label>
+        </fieldset>
+        <p id="about" class="muted"></p>
+        <div id="forName">
+        <label for="name">Tên máy</label>
+        <input id="name" maxlength="40" pattern="[A-Za-z0-9_\-]+" placeholder="vd: tuan" title="Chữ không dấu, số, - và _" autocomplete="off" required>
+        </div>
+        <div id="forDomain" hidden>
+        <label for="domain">Tên miền cho gateway mới</label>
+        <input id="domain" placeholder="vd: gw2.example.com" autocomplete="off" disabled required>
+        </div>
+        <button>Tạo</button>
+        <p class="error" role="alert"></p>
+      </form>
+      <div id="result" aria-live="polite"></div>
+    </section>
+  </div>
+  <div data-view="settings" hidden>
+    <h1>Cài đặt</h1>
+    <section>
+      <h2>Kết nối</h2>
+      <form id="settings">
+        <label for="endpoint">Địa chỉ server WireGuard (IP:port)</label>
+        <input id="endpoint" autocomplete="off" required>
+        <p class="muted">Đổi khi gateway có IP mới. Máy tính tự nhận, điện thoại phải quét QR mới.</p>
+        <label class="check"><input id="internet" type="checkbox"> Máy mới ra Internet qua gateway (0.0.0.0/0)</label>
+        <label for="dns">DNS cho máy mới</label>
+        <input id="dns" autocomplete="off">
+        <button>Lưu</button>
+        <p class="note" role="status"></p>
+      </form>
+    </section>
+    <section>
+      <h2>Đổi mật khẩu</h2>
+      <form id="change">
+        <input type="text" name="username" value="admin" autocomplete="username" hidden>
+        <label for="old">Mật khẩu hiện tại</label>
+        <input id="old" type="password" autocomplete="current-password" required>
+        <label for="new">Mật khẩu mới (từ 10 ký tự)</label>
+        <input id="new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+        <label for="again">Nhập lại mật khẩu mới</label>
+        <input id="again" type="password" autocomplete="new-password" required>
+        <button>Đổi mật khẩu</button>
+        <p class="note" role="status"></p>
+      </form>
+    </section>
+    <section><button id="logout" class="plain">Đăng xuất</button></section>
+  </div>
+</main>
+<script src="/app.js"></script>

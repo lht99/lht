@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xem IP</title>
+<link rel="stylesheet" href="/style.css">
+<body>
+<nav aria-label="Menu">
+  <strong>LHTunnel</strong>
+  <a href="/#clients">Client</a>
+  <a href="/#add">Thêm máy</a>
+  <a href="/punch">Punch</a>
+  <a href="/my-ip" aria-current="page">Xem IP</a>
+  <a href="/guide">Hướng dẫn</a>
+  <a href="/#settings">Cài đặt</a>
+</nav>
+<main>
+  <h1>IP của bạn</h1>
+  <section>
+    <p id="answer" class="status" role="status">Đang xem…</p>
+    <p id="ip" class="ip"></p>
+    <p id="note" class="muted"></p>
+    <button id="again" class="plain">Xem lại</button>
+  </section>
+</main>
+<script src="/ip.js"></script>

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn</title>
+<link rel="stylesheet" href="/style.css">
+<body>
+<nav aria-label="Menu">
+  <strong>LHTunnel</strong>
+  <a href="/#clients">Client</a>
+  <a href="/#add">Thêm máy</a>
+  <a href="/punch">Punch</a>
+  <a href="/my-ip">Xem IP</a>
+  <a href="/guide" aria-current="page">Hướng dẫn</a>
+  <a href="/#settings">Cài đặt</a>
+</nav>
+<main>
+  <h1>Hướng dẫn</h1>
+  <section>
+    <h2>Cài điện thoại</h2>
+    <ol>
+      <li>Cài ứng dụng <strong>WireGuard</strong> từ App Store hoặc Google Play.</li>
+      <li>Trên máy khác, mở <a href="/#add">Thêm máy</a>, chọn Điện thoại, nhập tên, bấm Tạo.</li>
+      <li>Trong ứng dụng WireGuard bấm <strong>+</strong> → <strong>Scan from QR code</strong>, quét mã 1.</li>
+      <li>Quét mã 2 bằng camera để mở trang punch, rồi lưu trang vào màn hình chính.</li>
+    </ol>
+  </section>
+  <section>
+    <h2>Mỗi lần kết nối</h2>
+    <ol>
+      <li>Tắt WireGuard nếu đang bật.</li>
+      <li>Mở trang punch của máy, chờ dòng <strong>Bật WireGuard được rồi</strong>.</li>
+      <li>Bật WireGuard trong vòng 90 giây.</li>
+      <li>Mở <a href="/my-ip">Xem IP</a> để kiểm tra đã đi qua gateway chưa.</li>
+    </ol>
+    <p>Đổi giữa Wi-Fi và 4G hoặc mất kết nối thì làm lại từ đầu.</p>
+  </section>
+  <section>
+    <h2>Cài client trên Windows, Linux, Docker</h2>
+    <ol>
+      <li>Mở <a href="/#add">Thêm máy</a>, chọn client, nhập tên, bấm Tạo.</li>
+      <li>Chép lệnh sang máy đó. Windows: mở PowerShell bằng <strong>Run as administrator</strong>. Linux, NAS: dán vào terminal.</li>
+    </ol>
+    <p>Máy tự punch, tự nối lại và đi Internet qua gateway. Không cần mở trang punch.</p>
+  </section>
+  <section>
+    <h2>Dựng thêm gateway</h2>
+    <ol>
+      <li>Mở <a href="/#add">Thêm máy</a>, chọn gateway mới, nhập một tên miền chưa dùng.</li>
+      <li>Chạy lệnh trên máy Windows, VPS hoặc NAS sẽ làm gateway.</li>
+      <li>Trong tunnel Cloudflare của máy đó, trỏ tên miền vào <strong>HTTP 127.0.0.1:3344</strong>.</li>
+      <li>Mở link trình cài in ra để tạo mật khẩu quản trị. Client của gateway đó được thêm trên trang riêng của nó.</li>
+    </ol>
+  </section>
+  <section>
+    <h2>Không kết nối được</h2>
+    <ul class="dots">
+      <li><strong>Trang punch không tải:</strong> WireGuard đang bật mà chưa nối được. Tắt nó đi rồi mở lại trang.</li>
+      <li><strong>Vẫn báo chưa kết nối:</strong> thử Wi-Fi. Mạng 4G thường đổi port nên punch có thể không được.</li>
+      <li><strong>Mất mã QR:</strong> bấm vào tên máy ở trang <a href="/#clients">Client</a>, chọn Cấp QR mới. Mã cũ sẽ hết hiệu lực.</li>
+    </ul>
+  </section>
+</main>

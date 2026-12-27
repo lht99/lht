@@ -1,0 +1,25 @@
+# LHTunnel client: toàn bộ mạng của máy đi qua gateway, trừ mạng LAN.
+services:
+  lht:
+    image: docker.io/lht99/lht:latest   # hoặc ghcr.io/lht99/lht:latest
+    container_name: lht
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    tmpfs:
+      - /tmp
+      - /run
+    volumes:
+      - /opt/lht/state:/state          # NAS Synology: /volume1/docker/lht/state (tạo thư mục trước)
+    environment:
+      WG_MODE: "client"
+      PUNCH_URL: "https://punch.example.com"   # trang của gateway
+      PUNCH_CODE: "MA_CAI"                     # lấy ở trang quản trị: Thêm máy -> client -> Mã cài

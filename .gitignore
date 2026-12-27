@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+state/
+dist/
+.env
+portainer.yml
+server.json
+client.json
+punch.json
+*.conf

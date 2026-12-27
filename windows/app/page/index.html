@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LHTunnel</title>
+<link rel="stylesheet" href="/style.css">
+<body>
+<main>
+  <h1>LHTunnel</h1>
+  <section id="main" hidden>
+    <p id="state" class="status" role="status"></p>
+    <p id="info" class="muted"></p>
+    <p id="route" class="muted"></p>
+    <div class="buttons"><button id="toggle"></button><button id="punch" class="plain">Punch lại</button></div>
+  </section>
+  <section id="join" hidden>
+    <form>
+      <label for="link">Link cài từ trang quản trị của gateway</label>
+      <input id="link" autocomplete="off" required>
+      <button>Đăng ký</button>
+    </form>
+  </section>
+  <p id="error" class="error" role="alert"></p>
+</main>
+<script src="/app.js"></script>

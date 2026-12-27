@@ -1,0 +1,343 @@
+import http.client
+import io
+import json
+import os
+import re
+import tarfile
+import tempfile
+import threading
+import time
+import unittest
+import zipfile
+
+from tests.test_punch import KEY, SERVER_KEY, FakeWg, puncher
+from wgpunch import files
+from wgpunch.peers import without_peer
+from wgpunch.server import HttpServer, PunchServer, make_handler, token_hash
+from wgpunch.web import new_setup_code, password_hash
+
+NEW = "C" * 42 + "A="
+CONF = "[Interface]\nAddress = 10.88.88.1/24\nListenPort = 51888\nPrivateKey = HIDDEN\n\n# laptop\n[Peer]\nPublicKey = %s\nAllowedIPs = 10.88.88.2/32\n" % KEY
+URL = "https://punch.example.com"
+
+
+class LiveWg(FakeWg):
+    def __init__(self):
+        super().__init__([KEY])
+        self.allowed = {KEY: "10.88.88.2/32"}
+
+    def run(self, *args, **_):
+        if args[0] == "show":
+            value = {"allowed-ips": None, "transfer": "5\t6", "latest-handshakes": "7", "endpoints": "(none)"}[args[2]]
+            return "\n".join("%s\t%s" % (k, value or v) for k, v in self.allowed.items())
+        if args[4] == "remove":
+            del self.allowed[args[3]]
+            self.keys.remove(args[3])
+        else:
+            self.allowed[args[3]] = args[5]
+            self.keys.append(args[3])
+        return ""
+
+    def new_keys(self):
+        return "PRIVATE", NEW
+
+
+class WebTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path, self.conf = os.path.join(folder.name, "server.json"), os.path.join(folder.name, "wg88.conf")
+        with open(self.conf, "w") as handle:
+            handle.write(CONF)
+        files.save(self.path, {"url": URL, "endpoint": "1.1.1.1:51888", "interface": "wg88", "public_key": SERVER_KEY, "wg_conf": self.conf,
+                               "trusted_proxies": ["127.0.0.1"], "admin_password": password_hash("right"),
+                               "clients": {"laptop": {"public_key": KEY, "listen_port": 51821, "token_sha256": token_hash("t")}}})
+        self.wg = LiveWg()
+        server = HttpServer(("127.0.0.1", 0), make_handler(PunchServer(self.path, puncher(self.wg))))
+        self.port, self.cookie = server.server_address[1], None
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+    def raw(self, method, path, body=None, ip="8.8.4.4", origin=URL):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        headers = {"CF-Connecting-IP": ip, "Origin": origin}
+        if self.cookie:
+            headers["Cookie"] = "a=b; " + self.cookie
+        connection.request(method, path, None if body is None else json.dumps(body), headers)
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        return response, data
+
+    def post(self, path, body=None, **options):
+        response, data = self.raw("POST", path, body or {}, **options)
+        return response.status, json.loads(data)
+
+    def login(self):
+        response, _ = self.raw("POST", "/api/login", {"password": "right"})
+        self.assertEqual(response.status, 200)
+        self.assertRegex(response.headers["Set-Cookie"], "Secure; HttpOnly; SameSite=Strict")
+        self.cookie = response.headers["Set-Cookie"].split(";")[0]
+
+    def text(self):
+        with open(self.conf) as handle:
+            return handle.read()
+
+    def link(self, name="pc"):
+        status, data = self.post("/api/link", {"name": name})
+        self.assertEqual(status, 200, data)
+        return re.search(r"/i/([^/]+)/", data["windows"]).group(1)
+
+    def test_everything_needs_a_session(self):
+        for path in ("status", "link", "phone", "remove", "logout", "other"):
+            self.assertEqual(self.post("/api/" + path, {"name": "laptop"})[0], 401)
+        self.assertEqual(self.text(), CONF)
+
+    def test_login_origin_limit_and_logout(self):
+        self.assertEqual(self.post("/api/login", {"password": "right"}, origin="https://evil.example")[0], 403)
+        for _ in range(5):
+            self.assertEqual(self.post("/api/login", {"password": "wrong"})[0], 403)
+        self.assertEqual(self.post("/api/login", {"password": "right"})[0], 429)
+        self.assertEqual(self.post("/api/login", {"password": ["x"]}, ip="1.0.0.1")[0], 403)
+        response, _ = self.raw("POST", "/api/login", {"password": "right"}, ip="1.0.0.1")
+        self.cookie = response.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.post("/api/status")[0], 200)
+        self.assertEqual(self.post("/api/remove", {"name": "laptop"}, origin="https://evil.example")[0], 403)
+        self.assertEqual(self.post("/api/logout")[0], 200)
+        self.assertEqual(self.post("/api/status")[0], 401)
+
+    def test_change_password(self):
+        new = {"old": "right", "new": "a longer one"}
+        self.assertEqual(self.post("/api/password", new)[0], 401)
+        self.login()
+        other = self.cookie
+        self.login()
+        self.assertEqual(self.post("/api/password", dict(new, old="wrong"))[0], 403)
+        self.assertEqual(self.post("/api/password", dict(new, new="short"))[0], 400)
+        response, _ = self.raw("POST", "/api/password", new)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(self.post("/api/status")[0], 401)
+        self.cookie = other
+        self.assertEqual(self.post("/api/status")[0], 401)
+        self.cookie = response.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.post("/api/status")[0], 200)
+        self.assertEqual(self.post("/api/login", {"password": "right"})[0], 403)
+        self.assertEqual(self.post("/api/login", {"password": "a longer one"})[0], 200)
+        self.assertIn("laptop", files.load(self.path)["clients"])
+
+    def test_new_password_ends_sessions(self):
+        self.login()
+        config = files.load(self.path)
+        config["admin_password"] = password_hash("other")
+        files.save(self.path, config)
+        self.assertEqual(self.post("/api/status")[0], 401)
+
+    def test_enroll_once_then_punch_then_remove(self):
+        self.login()
+        code = self.link()
+        response, script = self.raw("GET", "/i/%s/windows.ps1" % code)
+        self.assertEqual(response.status, 200)
+        self.assertIn(code.encode(), script)
+        self.assertNotRegex(script, rb"@[A-Z]+@")
+        _, archive = self.raw("GET", "/i/%s/lht-docker-client.tar.gz" % code)
+        names = tarfile.open(fileobj=io.BytesIO(archive)).getnames()
+        self.assertIn("lht/wgpunch/client.py", names)
+        self.assertIn("lht/.env", names)
+        self.assertFalse([n for n in names if n.endswith(".json")])
+        self.assertEqual(self.post("/enroll", {"code": code, "public_key": "bad\nPostUp = x"})[0], 400)
+        self.assertEqual(self.post("/enroll", {"code": code, "public_key": KEY})[0], 409)
+        status, client = self.post("/enroll", {"code": code, "public_key": NEW})
+        self.assertEqual((status, client["address"], client["listen_port"]), (200, "10.88.88.3/24", 51822))
+        self.assertEqual(self.post("/enroll", {"code": code, "public_key": "D" * 42 + "A="})[0], 404)
+        self.assertEqual(self.raw("GET", "/i/%s/windows.ps1" % code)[0].status, 404)
+        self.assertTrue(self.text().startswith(CONF))
+        self.assertIn("PublicKey = %s\nAllowedIPs = 10.88.88.3/32" % NEW, self.text())
+        self.assertNotIn(client["token"], json.dumps(files.load(self.path)))
+        self.assertEqual([c["name"] for c in self.post("/api/status")[1]["clients"]], ["laptop", "pc"])
+        self.assertEqual(self.post("/api/remove", {"name": "pc"})[0], 200)
+        self.assertEqual((self.text(), list(self.wg.allowed)), (CONF, [KEY]))
+
+    def test_new_link_replaces_old_and_names_are_checked(self):
+        self.login()
+        first, second = self.link(), self.link()
+        self.assertEqual(self.raw("GET", "/i/%s/linux.sh" % first)[0].status, 404)
+        self.assertEqual(self.raw("GET", "/i/%s/docker.sh" % second)[0].status, 200)
+        self.assertEqual(self.raw("GET", "/i/%s/server.json" % second)[0].status, 404)
+        for name, status in (("laptop", 409), ("a b", 400), ("x\n[Peer]", 400), (None, 400)):
+            self.assertEqual(self.post("/api/link", {"name": name})[0], status)
+
+    def test_phone(self):
+        self.login()
+        status, data = self.post("/api/phone", {"name": "phone"})
+        self.assertEqual(status, 200)
+        self.assertIn("PrivateKey = PRIVATE\nAddress = 10.88.88.3/24", data["conf"])
+        self.assertIn("ListenPort = 51822\nDNS = 1.1.1.1, 9.9.9.9\n\n[Peer]", data["conf"])
+        self.assertIn("AllowedIPs = 0.0.0.0/0, ::/0\n", data["conf"])
+        self.assertTrue(data["qr"].startswith("<svg"))
+        self.assertNotIn("PRIVATE", self.text())
+        self.assertEqual(data["link"], URL + "/punch/3")
+
+    def test_new_qr_keeps_address_and_cuts_the_old_key(self):
+        self.login()
+        links = {c["name"]: c["punch"] for c in self.post("/api/status")[1]["clients"]}
+        self.assertEqual(links, {"laptop": URL + "/punch/2"})
+        self.assertIn("<svg", self.post("/api/punch-qr", {"name": "laptop"})[1]["qr"])
+        status, data = self.post("/api/new-qr", {"name": "laptop"})
+        self.assertEqual(status, 200, data)
+        self.assertIn("Address = 10.88.88.2/24\nListenPort = 51821", data["conf"])
+        self.assertEqual(self.wg.allowed, {NEW: "10.88.88.2/32"})
+        self.assertEqual(self.text(), CONF.replace(KEY, NEW))
+        config = files.load(self.path)
+        self.assertEqual(config["clients"]["laptop"]["public_key"], NEW)
+        config["clients"]["laptop"]["agent"] = True
+        files.save(self.path, config)
+        self.assertEqual(self.post("/api/new-qr", {"name": "laptop"})[0], 409)
+        self.assertEqual(self.post("/api/punch-qr", {"name": "laptop"})[0], 404)
+        self.assertEqual(self.post("/api/new-qr", {"name": "nobody"})[0], 404)
+
+    def test_settings(self):
+        self.assertEqual(self.post("/api/settings")[0], 401)
+        self.login()
+        good = {"endpoint": "9.9.9.9:51888", "internet": False, "dns": "9.9.9.9 1.1.1.1"}
+        self.assertEqual(self.post("/api/settings")[1], {"endpoint": "1.1.1.1:51888", "internet": True, "dns": "1.1.1.1, 9.9.9.9"})
+        for bad in ({"endpoint": "10.0.0.1:5"}, {"endpoint": "9.9.9.9:0"}, {"endpoint": "9.9.9.9:5\nx"}, {"endpoint": None}, {"dns": "x\nPostUp = y"}, {"dns": None}, {"internet": "no"}):
+            self.assertEqual(self.post("/api/settings", dict(good, **bad))[0], 400, bad)
+        self.assertEqual(self.post("/api/settings", good), (200, dict(good, dns="9.9.9.9, 1.1.1.1")))
+        conf = self.post("/api/phone", {"name": "phone"})[1]["conf"]
+        self.assertIn("Endpoint = 9.9.9.9:51888\nAllowedIPs = 10.88.88.0/24\n", conf)
+        self.assertNotIn("DNS", conf)
+
+    def test_gateway_export(self):
+        self.login()
+        for domain in (None, "", "x", "a b.com", "a.com\nX=1", "https://punch.example.com"):
+            self.assertEqual(self.post("/api/link", {"mode": "gateway", "domain": domain})[0], 400, domain)
+        data = self.post("/api/link", {"mode": "gateway", "domain": "https://GW2.example.com/"})[1]
+        self.assertNotIn("linux", data)
+        self.assertNotIn("env", data)
+        for _ in range(2):  # Holds no secret: not used up.
+            _, archive = self.raw("GET", data["docker_file"])
+        env = tarfile.open(fileobj=io.BytesIO(archive)).extractfile("lht/.env").read()
+        self.assertEqual(env, b"WG_MODE=gateway\nDOMAIN=gw2.example.com\n")
+        _, archive = self.raw("GET", data["windows_file"])
+        with zipfile.ZipFile(io.BytesIO(archive)) as package:
+            self.assertEqual(json.loads(package.read("LHT/punch.json")), {"mode": "gateway", "domain": "gw2.example.com"})
+        code = data["docker_file"].split("/")[2]
+        self.assertEqual(self.post("/enroll", {"code": code, "public_key": NEW})[0], 404)
+        self.assertEqual(self.raw("GET", "/i/%s/LHT-Windows-client.zip" % code)[0].status, 404)
+
+    def test_first_password_needs_the_code(self):
+        self.assertEqual(self.post("/api/first"), (200, {"first": False}))
+        self.assertEqual(self.post("/api/create-password", {"code": "12345678", "password": "long enough"})[0], 403)
+        config = files.load(self.path)
+        code = new_setup_code(config)
+        files.save(self.path, config)
+        self.assertEqual(self.post("/api/first"), (200, {"first": True}))
+        self.assertEqual(self.post("/api/login", {"password": "right"})[0], 403)
+        self.assertEqual(self.post("/api/create-password", {"code": "x", "password": "long enough"})[0], 403)
+        response, _ = self.raw("POST", "/api/create-password", {"code": code, "password": "long enough"})
+        self.assertEqual(response.status, 200)
+        self.cookie = response.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.post("/api/status")[0], 200)
+        self.assertEqual(self.post("/api/create-password", {"code": code, "password": "long enough 2"})[0], 403)
+
+    def test_settings_of_one_client(self):
+        self.login()
+        wanted = {"internet": False, "dns": "9.9.9.9"}
+        self.assertEqual(self.post("/api/client", dict(wanted, name="nobody"))[0], 404)
+        self.assertEqual(self.post("/api/client", {"name": "laptop", "internet": True, "dns": "x"})[0], 400)
+        self.assertEqual(self.post("/api/client", dict(wanted, name="laptop")), (200, wanted))
+        state = self.post("/api/status")[1]["clients"][0]
+        self.assertEqual((state["internet"], state["dns"]), (False, "9.9.9.9"))
+        self.assertIn("AllowedIPs = 10.88.88.0/24", self.post("/api/new-qr", {"name": "laptop"})[1]["conf"])
+        self.wg.new_keys = lambda: ("PRIVATE", "D" * 42 + "A=")
+        self.assertIn("AllowedIPs = 0.0.0.0/0, ::/0", self.post("/api/phone", {"name": "phone"})[1]["conf"])
+
+    def test_windows_package_and_its_config(self):
+        self.login()
+        code = self.link()
+        _, data = self.raw("GET", "/i/%s/LHT-Windows-client.zip" % code)
+        with zipfile.ZipFile(io.BytesIO(data)) as package:
+            self.assertEqual(json.loads(package.read("LHT/punch.json")), {"mode": "client", "url": URL, "code": code})
+            self.assertIn("LHT/Install.cmd", package.namelist())
+            for name in ("windows/app/service.py", "wgpunch/server.py", "docker.sh", "Dockerfile"):
+                self.assertIn("LHT/program/" + name, package.namelist())
+            self.assertFalse([n for n in package.namelist() if "__pycache__" in n or "/tests/" in n])
+        token = self.post("/enroll", {"code": code, "public_key": NEW, "app": True})[1]["token"]
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        connection.request("POST", "/config", "{}", {"CF-Connecting-IP": "8.8.4.4", "Authorization": "Bearer " + token})
+        self.assertEqual(json.loads(connection.getresponse().read()), {"name": "pc", "internet": True, "dns": "1.1.1.1, 9.9.9.9", "endpoint": "1.1.1.1:51888"})
+        connection.close()
+        self.assertEqual(self.post("/config")[0], 401)
+
+    def test_phone_page_punches_only_the_named_silent_client(self):
+        self.wg.after = None
+        self.wg.allowed[NEW] = "10.88.88.3/32"
+        self.wg.keys.append(NEW)
+        config = files.load(self.path)
+        config["clients"]["pc"] = {"public_key": NEW, "listen_port": 51822, "token_sha256": "x", "agent": True}
+        files.save(self.path, config)
+        now = {"rx": 0, "handshake": 0, "endpoint": "(none)"}
+        plain = self.wg.run
+
+        def run(*args, **options):
+            if args[0] == "show" and args[2] != "allowed-ips":
+                value = {"transfer": "%d\t6" % now["rx"], "latest-handshakes": str(now["handshake"]), "endpoints": now["endpoint"]}[args[2]]
+                return "\n".join("%s\t%s" % (key, value) for key in self.wg.allowed)
+            return plain(*args, **options)
+        self.wg.run = run
+        phones = PunchServer(self.path, puncher(self.wg)).phones
+        for who in ("laptop", "LAPTOP", "2", "10.88.88.2"):
+            self.assertEqual(phones.find(who)[0], "laptop")
+        self.assertEqual(self.raw("GET", "/punch/laptop")[0].status, 200)
+        self.assertEqual(self.post("/phone", {"name": "laptop"}, origin="https://evil.example")[0], 403)
+        for name, status in (("nobody", 404), (None, 404), (["laptop"], 404), ("pc", 409), ("3", 409), ("9", 404), ("", 404)):
+            self.assertEqual(self.post("/phone", {"name": name})[0], status)
+        self.assertEqual(self.wg.endpoints, [])
+        self.assertEqual(self.post("/phone", {"name": "Laptop"}), (200, {"name": "laptop", "ip": "8.8.4.4", "alive": False, "connected": False}))
+        deadline = time.time() + 3
+        while not self.wg.endpoints and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(self.wg.endpoints, [(KEY, "8.8.4.4:51821")])
+        time.sleep(0.1)
+        now.update(rx=500, handshake=int(time.time()), endpoint="8.8.4.4:51821")
+        self.assertEqual(self.post("/phone", {"name": "laptop"})[1], {"name": "laptop", "ip": "8.8.4.4", "alive": True, "connected": True})
+        self.assertEqual(self.post("/phone", {"name": "laptop"}, ip="1.0.0.1")[1], {"name": "laptop", "ip": "1.0.0.1", "alive": True, "connected": False})
+        self.assertTrue(self.post("/phone", {"name": "laptop"}, ip="1.1.1.1")[1]["connected"])  # Through the VPN.
+        def where(visitor, **body):
+            data = self.post("/where", body, ip=visitor)[1]
+            return data["vpn"], data["connected"], data["name"], data["ipv6"]
+        self.assertEqual(where("8.8.4.4"), (False, True, "", False))
+        self.assertEqual(where("8.8.4.4", name="laptop"), (False, True, "laptop", False))
+        self.assertEqual(where("9.9.9.9", name="laptop"), (False, True, "laptop", False))  # Another IP for UDP.
+        self.assertEqual(where("9.9.9.9"), (False, False, "", False))
+        self.assertEqual(where("1.1.1.1"), (True, True, "", False))
+        self.assertEqual(where("2606:4700::1111", ip="1.1.1.1", name="laptop"), (True, True, "laptop", True))
+        now["handshake"] = 0
+        self.assertEqual(where("8.8.4.4", name="laptop"), (False, False, "", False))
+        now["handshake"] = int(time.time())
+        self.assertEqual(len(self.wg.endpoints), 1)
+        v6 = "2606:4700::1111"
+        self.assertIn("IPv6", self.post("/phone", {"name": "laptop"}, ip=v6)[1]["error"])
+        for claimed in ("10.0.0.1", "127.0.0.1", "224.0.0.5", "x"):
+            self.assertEqual(self.post("/phone", {"name": "laptop", "ip": claimed}, ip=v6)[0], 400)
+        self.assertEqual(self.post("/phone", {"name": "laptop", "ip": "9.9.9.9"}, ip=v6)[1]["ip"], "9.9.9.9")
+        self.assertEqual(self.post("/phone", {"name": "laptop", "ip": "9.9.9.9"})[1]["ip"], "8.8.4.4")
+        self.assertEqual([self.post("/phone", {"name": "laptop"}, ip="1.0.0.2")[0] for _ in range(41)][-2:], [200, 429])
+
+    def test_page_and_headers(self):
+        response, page = self.raw("GET", "/")
+        self.assertEqual(response.status, 200)
+        self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+        for path in ("/guide", "/my-ip", "/ip.js", "/phone.js", "/punch"):
+            self.assertEqual(self.raw("GET", path)[0].status, 200)
+        self.assertNotIn(b"laptop<", page)
+
+    def test_without_peer_keeps_the_rest(self):
+        extra = CONF + "\n# other\n[Peer]\nPublicKey = %s\nAllowedIPs = 10.88.88.9/32\n" % NEW
+        self.assertEqual(without_peer(extra, KEY), extra.replace(CONF[CONF.index("# laptop"):] + "\n", ""))
+        self.assertEqual(without_peer(extra, NEW), CONF)
+
+
+if __name__ == "__main__":
+    unittest.main()

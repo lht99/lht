@@ -1,0 +1,15 @@
+[Unit]
+Description=LHTunnel client
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/lht-client
+EnvironmentFile=/opt/lht-client/.env
+Environment=STATE_DIR=/opt/lht-client/state
+ExecStart=/usr/bin/python3 -u -m wgpunch.start
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

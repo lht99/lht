@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Punch</title>
+<link rel="stylesheet" href="/style.css">
+<body>
+<nav aria-label="Menu">
+  <strong>LHTunnel</strong>
+  <a href="/#clients">Client</a>
+  <a href="/#add">Thêm máy</a>
+  <a href="/punch" aria-current="page">Punch</a>
+  <a href="/my-ip">Xem IP</a>
+  <a href="/guide">Hướng dẫn</a>
+  <a href="/#settings">Cài đặt</a>
+</nav>
+<main>
+  <h1>Punch</h1>
+  <section id="run" hidden>
+    <p id="state" class="status" role="status"></p>
+    <p id="detail" class="muted"></p>
+    <button id="go" class="big">Thử lại</button>
+  </section>
+  <section id="choose" hidden>
+    <form id="who">
+      <label for="name">Tên máy hoặc số cuối IP VPN</label>
+      <input id="name" pattern="[A-Za-z0-9_.\-]+" placeholder="vd: tuan hoặc 3" autocapitalize="none" autocomplete="off" required>
+      <button class="big">Punch</button>
+    </form>
+    <ul id="links"></ul>
+  </section>
+  <section>
+    <h2>Mỗi lần kết nối</h2>
+    <ol>
+      <li><strong>Tắt WireGuard</strong> nếu đang bật.</li>
+      <li>Mở trang punch của máy này, chờ dòng <strong>Bật WireGuard được rồi</strong>.</li>
+      <li>Mở ứng dụng WireGuard, <strong>bật tunnel trong vòng 90 giây</strong>.</li>
+      <li>Quay lại đây, thấy <strong>Đã kết nối</strong> là xong. Mở <a href="/my-ip">Xem IP</a> để chắc chắn đã đi qua gateway.</li>
+    </ol>
+    <p>Đổi giữa Wi-Fi và 4G, hoặc mất kết nối: làm lại từ bước 1.</p>
+  </section>
+  <section>
+    <h2>Cài lần đầu</h2>
+    <ol>
+      <li>Cài ứng dụng <strong>WireGuard</strong> từ App Store hoặc Google Play.</li>
+      <li>Người quản trị mở <a href="/#add">Thêm máy</a> trên máy khác, chọn Điện thoại, nhập tên, bấm Tạo.</li>
+      <li>Trong ứng dụng WireGuard bấm <strong>+</strong> → <strong>Scan from QR code</strong>, quét mã 1.</li>
+      <li>Quét mã 2 bằng camera để mở trang này.</li>
+      <li>Lưu trang vào màn hình chính. iPhone: nút Chia sẻ → Thêm vào MH chính. Android: menu ⋮ → Thêm vào màn hình chính.</li>
+    </ol>
+  </section>
+  <section>
+    <h2>Không kết nối được</h2>
+    <ul class="dots">
+      <li><strong>Trang không tải:</strong> WireGuard đang bật mà chưa nối được. Tắt nó đi rồi mở lại trang.</li>
+      <li><strong>Báo chưa kết nối:</strong> bấm Thử lại rồi bật WireGuard ngay. Vẫn không được thì đổi sang Wi-Fi, vì 4G hay đổi port.</li>
+      <li><strong>Vừa mất kết nối:</strong> chờ khoảng 30 giây rồi thử lại.</li>
+      <li><strong>Không có máy này:</strong> sai tên hoặc số ở cuối địa chỉ. Hỏi người quản trị.</li>
+      <li><strong>Không lấy được IPv4:</strong> tắt chặn quảng cáo hoặc iCloud Private Relay.</li>
+      <li><strong>Mất mã QR hoặc đổi điện thoại:</strong> nhờ người quản trị bấm Cấp QR mới. Mã cũ sẽ hết hiệu lực.</li>
+    </ul>
+    <p>Máy Windows, Linux và Docker tự punch, không cần trang này.</p>
+  </section>
+</main>
+<script src="/phone.js"></script>

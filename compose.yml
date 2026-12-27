@@ -1,0 +1,38 @@
+# Chạy bằng: sudo bash docker.sh  (script đặt sysctl trên máy chủ rồi gọi compose)
+services:
+  lht:
+    build:
+      context: .
+      network: host
+    image: "${LHT_NAME:-lht}:latest"
+    container_name: "${LHT_NAME:-lht}"
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    tmpfs:
+      - /tmp
+      - /run
+    environment:
+      WG_MODE: "${WG_MODE:-gateway}"        # gateway (mặc định) hoặc client
+      # Tên interface; đổi thì tunnel đang chạy được đổi theo.
+      WG_NAME: "${WG_NAME:-lht}"
+      # Các giá trị dưới chỉ dùng cho lần chạy đầu, sau đó lấy từ ./state
+      # gateway:
+      DOMAIN: "${DOMAIN:-}"                 # tên miền của Cloudflare Tunnel
+      UDP_PORT: "${UDP_PORT:-51888}"
+      HTTP_PORT: "${HTTP_PORT:-3344}"
+      NETWORK: "${NETWORK:-10.88.88.0/24}"
+      ENDPOINT: "${ENDPOINT:-}"             # để trống: tự lấy IP public
+      # client: lấy từ trang quản trị của gateway
+      PUNCH_URL: "${PUNCH_URL:-}"
+      PUNCH_CODE: "${PUNCH_CODE:-}"
+    volumes:
+      - ./state:/state

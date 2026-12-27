@@ -1,0 +1,268 @@
+"""Runs on the WireGuard server, behind Cloudflare Tunnel.
+
+The tunnel has one job: Cloudflare names the client's public IP in CF-Connecting-IP. The client adds
+its fixed UDP port, and this program makes WireGuard send to that address.
+"""
+import hmac
+import ipaddress
+import json
+import logging
+import os
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import files
+from .peers import Peers
+from .phones import Phones
+from .punch import Puncher
+from .server_common import Refused, token_hash
+from .web import PAGES, Web, asset
+from .wg import WgError, WireGuard
+
+log = logging.getLogger("server")
+
+MAX_BODY = 1024
+SECURITY = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.ipify.org; img-src 'self' data:; "
+                               "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000",
+}
+
+
+def visitor_ip(remote, header, trusted, claimed=None):
+    """Public IPv4 of the visitor. The header only counts when cloudflared delivered the request.
+
+    A phone's browser may be on IPv6, which says nothing about IPv4. Only then its own claim is used."""
+    if remote not in trusted:
+        raise Refused(403, "request did not come from cloudflared")
+    if not header:
+        raise Refused(400, "CF-Connecting-IP missing: open the tunnel hostname, not the local port")
+    try:
+        ip = ipaddress.ip_address(header.strip())
+    except ValueError:
+        raise Refused(400, "invalid CF-Connecting-IP")
+    if ip.version == 6 and isinstance(claimed, str):
+        try:
+            ip = ipaddress.IPv4Address(claimed)
+        except ValueError:
+            raise Refused(400, "invalid ip")
+    if ip.version != 4:
+        raise Refused(400, "connected over IPv6; the client must connect over IPv4")
+    if not ip.is_global or ip.is_multicast:  # Includes the 240.0.0.0/4 made up by Cloudflare's "Pseudo IPv4".
+        raise Refused(400, "%s is not a public IPv4 address" % ip)
+    return str(ip)
+
+
+class PunchServer:
+    def __init__(self, config_path, puncher=None, store=None):
+        self.config_path, self.lock = config_path, threading.Lock()
+        self._stamp = self._config = None
+        self.puncher = puncher or Puncher(WireGuard(self.config()["interface"]))
+        self.peers = Peers(self, self.puncher.wg, store)
+        self.web = Web(self, self.peers)
+        self.phones = Phones(self)
+
+    def config(self):
+        """Current configuration; an added client works without a restart."""
+        with self.lock:
+            stamp = os.stat(self.config_path).st_mtime_ns
+            if stamp != self._stamp:
+                try:
+                    self._config = files.load(self.config_path)
+                except ValueError as exc:
+                    if self._config is None:
+                        raise
+                    log.error("%s không hợp lệ, giữ cấu hình cũ: %s", self.config_path, exc)
+                self._stamp = stamp
+            return self._config
+
+    def authenticate(self, authorization):
+        scheme, _, token = (authorization or "").partition(" ")
+        digest, found = token_hash(token), None
+        if scheme == "Bearer":
+            for name, client in self.config()["clients"].items():
+                if hmac.compare_digest(client["token_sha256"], digest):
+                    found = name, client["public_key"]
+        if found is None:
+            raise Refused(401, "invalid token")
+        return found
+
+    def punch(self, name, key, ip, port):
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise Refused(400, "port must be 1-65535")
+        endpoint = "%s:%d" % (ip, port)
+        self.puncher.start(name, key, endpoint)
+        return {"your_endpoint": endpoint, "server_endpoint": self.config()["endpoint"]}
+
+
+def make_handler(app):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version, sys_version = "wgpunch", ""
+        timeout = 30
+
+        def log_message(self, *args):
+            pass  # Only punches are logged.
+
+        def reply(self, status, data, kind="application/json", cookie=None):
+            body = data if isinstance(data, bytes) else json.dumps(data).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            for name, value in SECURITY.items():
+                self.send_header(name, value)
+            if cookie is not None:
+                self.send_header("Set-Cookie", "__Host-wgpunch=" + cookie + "; Path=/; Secure; HttpOnly; SameSite=Strict")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            if status >= 400:  # The body may be unread, so the connection cannot be reused.
+                self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def ip(self, claimed=None):
+            return visitor_ip(self.client_address[0], self.headers.get("CF-Connecting-IP"),
+                              app.config()["trusted_proxies"], claimed)
+
+        def body(self):
+            """Read once, before any refusal: closing with unread data can lose the answer."""
+            if self.data is None:
+                self.data = self.read_body()
+            return self.data
+
+        def read_body(self):
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                raise Refused(411, "Content-Length required")
+            if not 0 <= length <= MAX_BODY:
+                self.rfile.read(max(0, min(length, 64 * MAX_BODY)))  # Otherwise the answer may get lost.
+                raise Refused(413, "body too large")
+            try:
+                data = json.loads(self.rfile.read(length))
+            except ValueError:
+                raise Refused(400, "invalid JSON")
+            if not isinstance(data, dict):
+                raise Refused(400, "body must be an object")
+            return data
+
+        def answer(self, work):
+            try:
+                result = work()
+                self.reply(200, *(result if isinstance(result, tuple) else (result,)))
+            except Refused as exc:
+                self.reply(exc.status, {"error": str(exc)})
+            except WgError as exc:
+                log.error("Lệnh wg lỗi: %s", exc)
+                self.reply(500, {"error": "Lệnh wg lỗi: %s" % exc})
+            except (ConnectionError, TimeoutError):  # The visitor left.
+                self.close_connection = True
+            except Exception:
+                log.exception("Lỗi khi xử lý %s", self.path)
+                self.reply(500, {"error": "internal error"})
+
+        def do_GET(self):
+            def work():
+                if self.path == "/healthz":
+                    return {"ok": True}
+                if self.path == "/ip":
+                    ip = self.ip()
+                    return {"ip": ip, "vpn": app.phones.own(ip)}
+                path = "/punch" if re.fullmatch(r"/punch/[A-Za-z0-9_.-]{0,40}", self.path) else self.path
+                if path in PAGES:
+                    self.ip()
+                    name, kind = PAGES[path]
+                    return asset(name).encode("utf-8"), kind + "; charset=utf-8"
+                link = re.fullmatch(r"/i/([A-Za-z0-9_-]{32})/([A-Za-z0-9.-]+)", self.path)
+                if link:
+                    self.ip()
+                    return app.web.download(*link.groups())
+                raise Refused(404, "not found")
+            self.answer(work)
+
+        def do_POST(self):
+            self.data = None
+
+            def work():
+                self.body()
+                if self.path == "/enroll":
+                    ip, data = self.ip(), self.body()
+                    client = app.web.enroll(data.get("code"), data.get("public_key"), data.get("app"))
+                    log.info("Đã thêm client %s qua link cài, từ %s", client["name"], ip)
+                    return client
+                if self.path.startswith("/api/"):
+                    return self.api()
+                if self.path in ("/phone", "/where"):
+                    if self.headers.get("Origin") != app.config()["url"]:
+                        raise Refused(403, "Yêu cầu không đến từ trang này")
+                    data = self.body()
+                    claimed = data.get("ip")
+                    ip = self.ip(claimed)
+                    visitor = self.headers["CF-Connecting-IP"].strip()
+                    app.phones.limit(visitor, visitor != ip)
+                    if self.path == "/where":
+                        return dict(app.phones.where(data.get("name"), ip), ipv6=":" in visitor)
+                    return app.phones.call(data.get("name"), ip)
+                if self.path not in ("/punch", "/config"):
+                    raise Refused(404, "not found")
+                name, key = app.authenticate(self.headers.get("Authorization"))
+                if self.path == "/config":
+                    self.ip()
+                    return app.web.client_config(name)
+                return app.punch(name, key, self.ip(), self.body().get("port"))
+            self.answer(work)
+
+        def api(self):
+            ip = self.ip()
+            if self.headers.get("Origin") != app.config()["url"]:
+                raise Refused(403, "Yêu cầu không đến từ trang này")
+            data = self.body()
+            if self.path == "/api/login":
+                try:
+                    session = app.web.login(ip, data.get("password"))
+                except Refused as exc:
+                    log.warning("Đăng nhập thất bại từ %s: %s", ip, exc)
+                    raise
+                log.info("Đăng nhập từ %s", ip)
+                return {"ok": True}, "application/json", session + "; Max-Age=43200"
+            if self.path == "/api/first":
+                return {"first": not app.config().get("admin_password")}
+            if self.path == "/api/create-password":
+                session = app.web.change_password(ip, data.get("code"), data.get("password"), "setup_code")
+                log.info("Đã tạo mật khẩu quản trị, từ %s", ip)
+                return {"ok": True}, "application/json", session + "; Max-Age=43200"
+            key = app.web.session(self.headers.get("Cookie"))
+            if self.path == "/api/logout":
+                app.web.sessions.pop(key, None)
+                return {"ok": True}, "application/json", "; Max-Age=0"
+            if self.path == "/api/password":
+                session = app.web.change_password(ip, data.get("old"), data.get("new"))
+                log.info("Đã đổi mật khẩu trang quản trị, từ %s", ip)
+                return {"ok": True}, "application/json", session + "; Max-Age=43200"
+            answer = app.web.api(self.path, data)
+            if self.path not in ("/api/status", "/api/punch-qr") and data:
+                log.info("Trang quản trị (%s): %s %s", ip, self.path, data.get("name"))
+            return answer
+
+    return Handler
+
+
+class HttpServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+
+def serve(config_path, store=None):
+    app = PunchServer(config_path, store=store)
+    config = app.config()
+    try:
+        actual, public = app.puncher.wg.listen_port(), int(config["endpoint"].rpartition(":")[2])
+        if actual != public:
+            log.warning("WireGuard nghe UDP %d nhưng endpoint là port %d: chỉ đúng khi router chuyển %d → %d",
+                        actual, public, public, actual)
+    except WgError as exc:
+        log.warning("Chưa đọc được interface %s: %s", config["interface"], exc)
+    threading.Thread(target=app.phones.watch, daemon=True).start()
+    server = HttpServer((config["listen"], config["port"]), make_handler(app))
+    log.info("Nghe tại http://%s:%d, sau tunnel %s", config["listen"], config["port"], config["url"])
+    server.serve_forever()

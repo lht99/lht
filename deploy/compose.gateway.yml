@@ -1,0 +1,28 @@
+# LHTunnel gateway: nhận client, chia sẻ Internet, có trang quản trị.
+services:
+  lht:
+    image: docker.io/lht99/lht:latest   # hoặc ghcr.io/lht99/lht:latest
+    container_name: lht
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    tmpfs:
+      - /tmp
+      - /run
+    volumes:
+      - /opt/lht/state:/state          # NAS Synology: /volume1/docker/lht/state (tạo thư mục trước)
+    environment:
+      WG_MODE: "gateway"
+      DOMAIN: "punch.example.com"      # tên miền trỏ qua Cloudflare Tunnel tới HTTP 127.0.0.1:3344
+      # HTTP_PORT: "3344"              # đổi nếu port đã dùng (chỉ có tác dụng ở lần chạy đầu)
+      # UDP_PORT: "51888"
+      # NETWORK: "10.88.88.0/24"
+      # WG_NAME: "lht"
