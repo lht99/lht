@@ -94,7 +94,7 @@ def run_gateway():
         linux.call("wg-quick", "up", conf)
     linux.call("ip", "link", "set", "mtu", "1420", "dev", name)
     linux.switch("net/ipv4/ip_forward")
-    threading.Thread(target=linux.keep_rules, args=(name, gateway.network_of(text), WireGuard(name).listen_port()), daemon=True).start()
+    threading.Thread(target=linux.keep_rules, args=(name, gateway.network_of(text), WireGuard(name).listen_port(), lambda: files.load(SERVER).get("clients_apart", False)), daemon=True).start()
     serve(SERVER)
 
 

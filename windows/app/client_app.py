@@ -170,7 +170,7 @@ class App:
         age = int(time.time()) - peer[0] if peer and peer[0] else None
         return {"registered": True, "name": config["name"], "gateway": config["url"], "address": config["address"].split("/")[0],
                 "internet": config["settings"]["internet"], "dns": config["settings"]["dns"], "public": agent.public, "on": not agent.paused,
-                "age": age, "connected": age is not None and age < 180, "received": peer[1] if peer else 0, "message": agent.note}
+                "age": age, "connected": age is not None and age < 180, "received": peer[1] if peer else 0, "message": agent.note, "direct": agent.direct.names()}
 
     def call(self, path, data):
         if path == "/api/status":

@@ -13,6 +13,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import backup, files
+from .direct import Pairs
 from .peers import Peers
 from .phones import Phones
 from .punch import Puncher
@@ -35,7 +36,7 @@ SECURITY = {
 # Everything that phones, clients and installers need lies below this path, so that Cloudflare Access can
 # close the rest: only /punch and /ip have to stay open. "-" is not used as the name of a client.
 PUBLIC = "/punch/-/"
-OPEN = re.compile(r"style\.css|phone\.js|ip\.js|share\.js|common\.js|share|guide|phone|where|config|enroll|i/[A-Za-z0-9_-]{32}/[A-Za-z0-9.-]+")
+OPEN = re.compile(r"style\.css|phone\.js|ip\.js|share\.js|common\.js|share|guide|phone|where|config|peers|enroll|i/[A-Za-z0-9_-]{32}/[A-Za-z0-9.-]+")
 
 
 def route(path):
@@ -88,7 +89,7 @@ class PunchServer:
         self.peers = Peers(self, self.puncher.wg, store)
         self.web = Web(self, self.peers)
         self.restart = lambda: os._exit(3)  # Docker or the scheduled task starts the program again.
-        self.phones = Phones(self)
+        self.phones, self.pairs = Phones(self), Pairs(self)
 
     def config(self):
         """Current configuration; an added client works without a restart."""
@@ -251,12 +252,18 @@ def make_handler(app):
                         return dict(app.phones.where(name, ip), ipv6=source.version == 6)
                     name = app.phones.admit(data.get("name"), limit_key(source), data.get("code"), cookies, admin)
                     return app.phones.call(name, ip), "application/json", app.phones.cookie(name)
-                if path not in ("/punch", "/config"):
+                if path not in ("/punch", "/config", "/peers"):
                     raise Refused(404, "not found")
                 name, key = app.authenticate(self.headers.get("Authorization"))
                 if path == "/config":
                     self.visitor()
                     return app.web.client_config(name)
+                if path == "/peers":
+                    try:
+                        ip = self.ip()
+                    except Refused:
+                        ip = ""
+                    return {"peers": app.pairs.ask(name, "" if app.phones.own(ip) else ip, data.get("lan"), data.get("live", []))}
                 return app.punch(name, key, self.ip(), data.get("port"))
             self.answer(work)
 

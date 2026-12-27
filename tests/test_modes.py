@@ -75,6 +75,26 @@ class LinuxTest(unittest.TestCase):
         machine.rules.pop(1)  # Somebody flushed the NAT.
         self.assertEqual(linux.ensure(rules), (1, []))
 
+    def test_clients_are_kept_apart_on_request(self):
+        machine, wanted, seen = self.machine(), [True, False], []
+        rule = ("mangle", "FORWARD", "-i wg88 -o wg88 -j DROP")
+        plain = machine.call
+
+        def call(*command, quiet=False):
+            if command[0].startswith("iptables") and command[4] == "-D":
+                key = (command[3], command[5], " ".join(command[6:]))
+                return machine.rules.remove(key) or "" if key in machine.rules else None
+            return plain(*command, quiet=quiet)
+
+        def wait(_):
+            seen.append(rule in machine.rules)
+            if not wanted:
+                raise KeyboardInterrupt
+        with mock.patch.object(linux, "call", call), mock.patch.object(linux.changed, "wait", wait), self.assertRaises(KeyboardInterrupt):
+            linux.keep_rules("wg88", "10.88.88.0/24", 51888, lambda: wanted.pop(0))
+        self.assertEqual(seen, [True, False])
+        self.assertEqual(len(machine.rules), 8)
+
     def test_old_kernel_of_a_nas(self):
         machine = self.machine(legacy=True, conntrack=False)
         self.assertEqual(linux.ensure(linux.gateway_rules("wg88", "10.88.88.0/24", "eth0", 1)), (8, []))
@@ -251,6 +271,11 @@ class EnrollTest(unittest.TestCase):
         self.assertTrue(saved)
         self.assertTrue(agent.connect())
         self.assertEqual(agent.public, "8.8.4.4:51821")
+        agent.direct.ask()  # Nobody else is there.
+        self.assertEqual(agent.direct.wanted, {})
+        agent.api.token = "x"
+        with self.assertRaises(client.ApiError):
+            agent.direct.ask()
 
 
     def test_removed_client_gets_its_network_back(self):

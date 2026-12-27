@@ -3,7 +3,7 @@ import logging
 import os
 import re
 import subprocess
-import time
+import threading
 
 from .client import System
 from .wg import WgError
@@ -53,6 +53,14 @@ def gateway_rules(interface, network, card, udp):
             ("mangle", "FORWARD", "-A", "-i %s %s" % (interface, clamp))]
 
 
+def apart_rule(interface):
+    """Clients do not reach each other. This table is asked before the one where forwarding is allowed."""
+    return "mangle", "FORWARD", "-I", "-i %s -o %s -j DROP" % (interface, interface)
+
+
+changed = threading.Event()  # Set by the settings page: the rules follow at once.
+
+
 def firewall():
     """The iptables of this machine: old kernels and NAS systems only know the legacy one."""
     works = [name for name in ("iptables", "iptables-legacy") if call(name, "-w", "-t", "nat", "-S", quiet=True) is not None]
@@ -75,6 +83,15 @@ def ensure(rules):
     return added, refused
 
 
+def remove(rules):
+    program = firewall()
+    for table, chain, _, rule in rules:
+        for form in {rule, rule.replace("-m conntrack --ctstate", "-m state --state")}:
+            for _ in range(20):
+                if call(*([program, "-w", "-t", table, "-D", chain] + form.split()), quiet=True) is None:
+                    break
+
+
 def rename(old, new, network, udp):
     """The running tunnel gets another name; its key, port and peers stay. Devices reconnect by themselves."""
     if exists(old):
@@ -86,16 +103,9 @@ def rename(old, new, network, udp):
             raise
         call("ip", "link", "set", "dev", new, "up")
     try:
-        program, card = firewall(), outside()
+        remove([r for r in gateway_rules(old, network, outside(), udp) + [apart_rule(old)] if old in r[3].split()])
     except WgError:
         return  # keep_rules reports it.
-    for table, chain, _, rule in gateway_rules(old, network, card, udp):
-        if old not in rule.split():
-            continue
-        for form in (rule, rule.replace("-m conntrack --ctstate", "-m state --state")):
-            for _ in range(20):
-                if call(*([program, "-w", "-t", table, "-D", chain] + form.split()), quiet=True) is None:
-                    break
 
 
 def outside():
@@ -105,12 +115,19 @@ def outside():
     return found.group(1)
 
 
-def keep_rules(interface, network, udp):
-    """For ever: another program may flush the firewall, or the network card may change."""
+def keep_rules(interface, network, udp, apart):
+    """For ever: another program may flush the firewall, or the network card may change. apart(): whether clients must not reach each other."""
     failed = ""
     while True:
+        changed.clear()
         try:
-            added, refused = ensure(gateway_rules(interface, network, outside(), udp))
+            refused = []
+            if apart():  # First, so that nothing passes between the clients at the start.
+                refused = ensure([apart_rule(interface)])[1]
+            else:
+                remove([apart_rule(interface)])
+            added, more = ensure(gateway_rules(interface, network, outside(), udp))
+            refused += more
             if added:
                 log.info("Đã thêm %d rule chuyển tiếp cho %s", added, interface)
             if refused and str(refused) != failed:
@@ -120,7 +137,7 @@ def keep_rules(interface, network, udp):
             if str(exc) != failed:
                 log.error("Chưa đặt được rule chuyển tiếp: %s", exc)
             failed = str(exc)
-        time.sleep(30)
+        changed.wait(30)
 
 
 # --- Client

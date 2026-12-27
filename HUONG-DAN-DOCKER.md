@@ -1,30 +1,18 @@
-# LHTunnel bằng Docker
+# LHTunnel: hướng dẫn thêm
 
-Image: `docker.io/lht99/lhtpunch:latest` (Docker Hub) hoặc `ghcr.io/lht99/lhtpunch:latest` (GitHub).
+Dựng lần đầu: xem [README.md](README.md). Trang này chỉ dùng khi cần.
 
-## Cần có
+## Sự cố thường gặp
 
-- Linux (VPS, NAS, máy chủ) có Docker và WireGuard trong kernel. Kiểm tra: `sudo modprobe wireguard && echo co`.
-  NAS Synology thường phải cài thêm gói WireGuard. Docker Desktop trên Windows và Mac không dùng được; Windows có bản cài riêng.
-- Gateway cần một Cloudflare Tunnel có sẵn trên máy đó.
-
-## Chạy gateway
-
-1. Mở [deploy/compose.gateway.yml](deploy/compose.gateway.yml), sửa `DOMAIN`.
-2. **Portainer:** Stacks → Add stack → tên `lht` → Web editor → dán → Deploy.
-   **Dòng lệnh:** `sudo docker compose -f compose.gateway.yml up -d`
-3. Trong Cloudflare Tunnel, thêm hostname đúng như `DOMAIN`, loại HTTP, địa chỉ `127.0.0.1:3344`.
-   cloudflared chạy trong Docker thì phải dùng `network_mode: host`.
-4. Xem **Logs** của container để lấy mã: `sudo docker logs lht 2>&1 | grep 'Mã cài đặt' | tail -1`
-5. Mở tên miền, nhập mã, đặt tên đăng nhập và mật khẩu. Bản nâng cấp từ trước 1.0.3 dùng tên `admin`.
-
-Log báo `ip_forward` chưa bật thì chạy trên máy chủ:
-
-    echo 'net.ipv4.ip_forward = 1' | sudo tee /etc/sysctl.d/99-lht.conf && sudo sysctl -w net.ipv4.ip_forward=1
+- **Quên tên đăng nhập hoặc mật khẩu:** thêm `RESET_PASSWORD: "1"` vào `environment`, deploy lại, lấy mã mới trong log. Lần sau đổi thành `"2"`.
+- **Mất điện thoại OTP:** thêm `RESET_OTP: "1"` rồi deploy lại. Mật khẩu giữ nguyên.
+- **Không punch được:** mạng 4G/5G và CGNAT thường đổi port UDP. Mở UDP 51888 trên router của gateway, hoặc thử Wi-Fi.
+- **Log báo chưa bật được `ip_forward` hoặc `src_valid_mark`:** chạy lệnh `sudo sysctl -w …` mà log in ra.
+- **Báo thiếu WireGuard:** kiểm tra bằng `sudo modprobe wireguard && echo co`. NAS Synology thường phải cài thêm gói WireGuard.
+  Docker Desktop trên Windows và Mac không dùng được.
 
 ## NAS Synology
 
-- **Dữ liệu:** dùng `/volume1/docker/lht/state` trong `volumes`, tạo thư mục trước: `sudo mkdir -p /volume1/docker/lht/state`.
 - **Tường lửa** (nếu bật): Control Panel → Security → Firewall → Edit Rules → Create, tạo hai quy tắc **Allow** và kéo lên trên mọi quy tắc Deny:
   1. Ports: Custom, Destination port, UDP theo `UDP_PORT` (mặc định `51888`). Source IP: All.
   2. Ports: All. Source IP: Specific IP → Subnet theo `NETWORK` (mặc định `10.88.88.0`, mask `255.255.255.0`). Quy tắc này mở mọi dịch vụ của NAS
@@ -34,14 +22,18 @@ Log báo `ip_forward` chưa bật thì chạy trên máy chủ:
 - **Giữ Internet cho client sau khi khởi động lại:** Control Panel → Task Scheduler → Create → Triggered Task → User-defined script, user `root`,
   Event Boot-up, lệnh `sysctl -w net.ipv4.ip_forward=1`.
 
-## Chạy client
 
-1. Trên trang quản trị của gateway: **Thêm máy** → client → nhập tên → Tạo.
-2. Chép hai dòng ở **Mã cài cho compose, Portainer** vào [deploy/compose.client.yml](deploy/compose.client.yml), rồi Deploy.
-   Mã dùng một lần, trong 30 phút. Đăng ký xong thì cấu hình nằm trong `/opt/lht/state`, không cần mã nữa.
+## Client bằng Docker
 
-Toàn bộ mạng của máy đi qua gateway, trừ LAN. SSH từ Internet vào máy đó sẽ mất, nên hãy cài khi vào được máy qua LAN.
+Lấy lệnh hoặc compose ở **Thêm máy → Máy tính, VPS, NAS**. Mã trong đó dùng một lần, trong 30 phút; cài xong để nguyên trong compose cũng được.
+
+Toàn bộ mạng của máy đi qua gateway, trừ LAN. SSH từ Internet vào máy đó sẽ mất, nên chỉ cài khi còn cách vào khác.
 Dừng container thì mạng trở lại như cũ. Một máy chỉ chạy một chế độ với một thư mục dữ liệu.
+
+## Các máy thấy nhau
+
+Bật, tắt ở **Cài đặt → Cho các máy trong VPN thấy nhau** (gateway Docker, mặc định bật). Hai máy cùng cài chương trình LHTunnel tự nối thẳng với nhau;
+không được thì đi qua gateway. Điện thoại và máy dùng file `.conf` luôn đi qua gateway. Phần nối thẳng không tính vào giới hạn dung lượng.
 
 ## Khóa trang quản trị bằng Cloudflare Access
 
@@ -57,19 +49,38 @@ Trong Cloudflare One (Zero Trust) → Access → Applications, tạo ba ứng d�
 Tạo hai ứng dụng Bypass **trước**, để điện thoại và client không bị chặn. Đường dẫn cụ thể hơn được ưu tiên và gồm cả đường dẫn con, nên
 `/punch/3` và `/punch/-/...` (client, link cài) đều mở. Kiểm tra bằng cửa sổ ẩn danh: `/punch` và `/ip` mở được, trang chủ hiện đăng nhập Cloudflare.
 
-Client cài từ bản trước 1.0.0 dùng đường dẫn cũ, phải cập nhật trước khi bật khóa.
 
-## Nâng cấp, sao lưu, gỡ
+## Sao lưu, đổi VPS
 
-- **Nâng cấp:** Portainer: mở stack → Update the stack, bật Re-pull image. Dòng lệnh: `docker compose pull && docker compose up -d`.
-  Tunnel của gateway không bị tắt khi nâng cấp.
-- **Sao lưu:** chép `/opt/lht/state`. Thư mục này chứa khóa bí mật, không gửi cho ai.
-- **Trùng tên:** đổi `container_name`, tên thư mục dữ liệu và `WG_NAME`, ví dụ `lht2`. Hai gateway trên một máy còn phải khác `HTTP_PORT`, `UDP_PORT`, `NETWORK`.
-- **Quên tên đăng nhập hoặc mật khẩu:** thêm `RESET_PASSWORD: "1"` vào `environment`, deploy lại, rồi lấy mã trong log để tạo lại tài khoản.
-  Mỗi giá trị chỉ có tác dụng một lần, nên để lại trong compose cũng được; lần sau đổi thành `"2"`. Hoặc chạy lệnh:
-  `sudo docker exec lht python -m wgpunch password --reset`. Client không bị ảnh hưởng.
-- **Mất điện thoại OTP:** thêm `RESET_OTP: "1"` rồi deploy lại, hoặc `sudo docker exec lht python -m wgpunch otp --reset`. Mật khẩu giữ nguyên.
-- **Gỡ gateway:** xóa stack, `sudo ip link del lht`, rồi xóa `/opt/lht`. Rule tường lửa còn lại mất khi khởi động lại máy.
+Trên trang quản trị: **Cài đặt → Sao lưu và khôi phục**. Đổi VPS: dựng gateway mới với cùng `DOMAIN`, trỏ tunnel sang, tạo tài khoản, rồi khôi phục.
+Client Windows, Linux và Docker tự nhận IP mới; điện thoại và máy dùng file `.conf` phải nhập lại QR hoặc file.
+
+`/opt/lht/state` chứa khóa bí mật, không gửi cho ai.
+
+## Các biến
+
+| Biến | Mặc định | |
+|---|---|---|
+| `WG_MODE` | `gateway` | `gateway` hoặc `client` |
+| `DOMAIN` | | gateway: tên miền trên Cloudflare Tunnel |
+| `WG_NAME` | `lht` | tên interface |
+| `UDP_PORT` | `51888` | port WireGuard, lần chạy đầu |
+| `HTTP_PORT` | `3344` | port cho Cloudflare Tunnel, lần chạy đầu |
+| `NETWORK` | `10.88.88.0/24` | dải VPN, lần chạy đầu |
+| `ENDPOINT` | tự tìm | IP public:port của gateway, lần chạy đầu |
+| `PUNCH_URL`, `PUNCH_CODE` | | client: đã điền sẵn trong compose lấy ở trang quản trị |
+
+Hai bản trên một máy: đổi `container_name`, thư mục dữ liệu và `WG_NAME`; hai gateway còn phải khác `HTTP_PORT`, `UDP_PORT`, `NETWORK`.
+
+## Gỡ gateway
+
+Xóa stack, chạy `sudo ip link del lht`, rồi xóa `/opt/lht`.
+
+## Bảo mật
+
+- Gateway chỉ nghe ở 127.0.0.1. Nên bật OTP và khóa trang quản trị bằng Cloudflare Access.
+- Ai vào được trang quản trị thì thêm được máy và xem được khóa trong các mã QR.
+- Client cài tự động giữ khóa trên chính máy đó, gateway không lưu.
 
 ## Phát hành (cho người giữ mã nguồn)
 

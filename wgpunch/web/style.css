@@ -12,6 +12,8 @@ label { display: block; font-weight: 600; }
 input:not([type=radio], [type=checkbox]) { width: 100%; padding: 10px; margin: 4px 0 12px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 fieldset { border: 0; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 4px 20px; } legend { font-weight: 600; padding: 0; }
 fieldset label { font-weight: 400; padding: 6px 0; }
+.choice { flex: 1 1 200px; display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 12px !important; margin-top: 8px; cursor: pointer; }
+.choice:has(:checked) { border-color: var(--main); box-shadow: inset 0 0 0 1px var(--main); } .choice input { margin-top: 5px; } .choice span { font-size: .9rem; } .choice strong { font-size: 1rem; }
 button { font: inherit; font-weight: 600; padding: 9px 16px; border: 1px solid var(--main); border-radius: 6px; background: var(--main); color: var(--on); cursor: pointer; }
 button.plain { background: none; color: var(--main); border-color: var(--line); } button.danger { background: none; color: var(--bad); border-color: var(--line); }
 button:disabled { opacity: .5; } :focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
@@ -37,6 +39,9 @@ a.button.plain { background: none; color: var(--main); border: 1px solid var(--l
 nav strong { padding: 8px 12px; color: var(--main); }
 .ip { font-size: 1.6rem; font-weight: 700; overflow-wrap: anywhere; } .ip:empty { display: none; }
 details p, details ol { margin-top: 10px; }
+.tabs button[aria-pressed=true] { background: var(--main); color: var(--on); border-color: var(--main); }
+.steps { margin-top: 12px; } .steps > li > strong { display: block; } .steps > li { padding: 8px 0; } .steps > li::marker { font-weight: 700; } .steps pre { max-height: 320px; overflow: auto; }
+#result details { margin-top: 14px; }
 #otpQr img { width: min(100%, 220px); display: block; margin: 10px 0; } button.danger { margin-right: 8px; }
 .quick { margin: 0 0 12px; } .quick button { padding: 6px 10px; }
 #shown img { width: min(100%, 320px); height: auto; display: block; margin: 10px 0; }

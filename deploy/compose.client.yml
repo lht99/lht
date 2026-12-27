@@ -1,7 +1,8 @@
 # LHTunnel client: toàn bộ mạng của máy đi qua gateway, trừ mạng LAN.
 services:
   lht:
-    image: docker.io/lht99/lhtpunch:latest   # hoặc ghcr.io/lht99/lhtpunch:latest
+    image: lht99/lhtpunch:latest   # hoặc ghcr.io/lht99/lhtpunch:latest
+    pull_policy: always            # mỗi lần deploy đều lấy bản mới nhất
     container_name: lht
     network_mode: host
     restart: unless-stopped
@@ -22,4 +23,4 @@ services:
     environment:
       WG_MODE: "client"
       PUNCH_URL: "https://punch.example.com"   # trang của gateway
-      PUNCH_CODE: "MA_CAI"                     # lấy ở trang quản trị: Thêm máy -> client -> Mã cài
+      PUNCH_CODE: "MA_CAI"                     # lấy ở trang quản trị: Thêm máy, đã điền sẵn

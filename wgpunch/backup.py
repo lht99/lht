@@ -52,7 +52,7 @@ def export(app):
         return {"format": FORMAT, "version": VERSION, "clients": clients,
                 "server": {"private_key": value(text, "PrivateKey"), "address": value(text, "Address"), "port": int(value(text, "ListenPort"))},
                 "others": [{"public_key": key, "allowed": allowed} for key, allowed in live.items()],
-                "internet": config.get("phone_internet", True), "dns": config.get("phone_dns", "1.1.1.1, 9.9.9.9")}
+                "internet": config.get("phone_internet", True), "dns": config.get("phone_dns", "1.1.1.1, 9.9.9.9"), "apart": config.get("clients_apart", False)}
 
 
 def need(condition, what):
@@ -94,6 +94,8 @@ def checked(data, clean):
         result["keys"].add(key)
         return key
     result["internet"], result["dns"] = clean(data.get("internet"), data.get("dns"))
+    result["apart"] = data.get("apart", False)
+    need(type(result["apart"]) is bool, "cài đặt")
     for name, client in clients.items():
         need(NAME.fullmatch(name) and isinstance(client, dict), "tên máy")
         new = {"public_key": once(secret(client.get("public_key"), name)), "listen_port": number(client.get("listen_port"), 1, 65535, name),
@@ -137,7 +139,7 @@ def restore(app, data, clean):
         config = files.load(app.config_path)
         files.save(app.config_path + BEFORE, {"config": config, "conf": app.peers.conf()})
         host = config["endpoint"].rpartition(":")[0]  # This machine, but the port that the clients know.
-        config.update(public_key=public, endpoint="%s:%d" % (host, new["port"]), clients=new["clients"], phone_internet=new["internet"], phone_dns=new["dns"], restored=True)
+        config.update(public_key=public, endpoint="%s:%d" % (host, new["port"]), clients=new["clients"], phone_internet=new["internet"], phone_dns=new["dns"], clients_apart=new["apart"], restored=True)
         app.peers.usage = {name: {"used": c.pop("used"), "seen": 0, "key": c["public_key"]} for name, c in new["clients"].items()}
         files.save(app.peers.usage_path(), app.peers.usage)
         app.peers.save_conf("\n".join(lines) + "\n")

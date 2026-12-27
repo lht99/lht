@@ -20,7 +20,7 @@
     <h2>Cài điện thoại</h2>
     <ol>
       <li>Cài ứng dụng <strong>WireGuard</strong> từ App Store hoặc Google Play.</li>
-      <li>Trên máy khác, mở <a href="/#add">Thêm máy</a>, chọn Điện thoại, nhập tên, bấm Tạo.</li>
+      <li>Trên máy khác, mở <a href="/#add">Thêm máy</a>, chọn Điện thoại, nhập tên, bấm Tạo mã QR.</li>
       <li>Trong ứng dụng WireGuard bấm <strong>+</strong> → <strong>Scan from QR code</strong>, quét mã.</li>
       <li>Mở link punch hiện dưới mã QR trên điện thoại, rồi lưu trang vào màn hình chính.</li>
     </ol>
@@ -36,22 +36,35 @@
     <p>Đổi giữa Wi-Fi và 4G hoặc mất kết nối thì làm lại từ đầu.</p>
   </section>
   <section>
-    <h2>Cài client trên Windows, Linux, Docker</h2>
+    <h2>Cài máy tính, VPS, NAS</h2>
     <ol>
-      <li>Mở <a href="/#add">Thêm máy</a>, chọn client, nhập tên, bấm Tạo.</li>
-      <li>Chép lệnh sang máy đó. Windows: mở PowerShell bằng <strong>Run as administrator</strong>. Linux, NAS: dán vào terminal.</li>
+      <li>Mở <a href="/#add">Thêm máy</a>, chọn <strong>Máy tính, VPS, NAS</strong>, nhập tên, bấm Tạo client. QR và file .conf có ngay.</li>
+      <li><strong>Windows:</strong> chọn một trong ba cách: file .conf với ứng dụng WireGuard (mở link punch trước mỗi lần bật), lệnh PowerShell, hoặc gói .zip có Install.cmd.</li>
+      <li><strong>VPS, NAS, Linux:</strong> chọn loại máy rồi làm theo từng bước.</li>
     </ol>
-    <p>Máy tự punch, tự nối lại và đi Internet qua gateway. Không cần mở trang punch.</p>
+    <p>Cài bằng lệnh, gói .zip hoặc Docker thì máy tự punch và tự nối lại, không cần mở trang punch.</p>
   </section>
   <section>
-    <h2>Dựng thêm gateway</h2>
+    <h2>Dựng gateway mới bằng Docker</h2>
+    <p>Gateway mới là một server độc lập, chạy container riêng trên VPS hoặc NAS khác.</p>
     <ol>
-      <li>Mở <a href="/#add">Thêm máy</a>, chọn gateway mới, nhập một tên miền chưa dùng.</li>
-      <li>Chạy lệnh trên máy Windows, VPS hoặc NAS sẽ làm gateway.</li>
-      <li>Trong tunnel Cloudflare của máy đó, trỏ tên miền vào <strong>HTTP 127.0.0.1:3344</strong>.</li>
-      <li>Mở link trình cài in ra để tạo mật khẩu quản trị. Client của gateway đó được thêm trên trang riêng của nó.</li>
+      <li>Mở <a href="/#gateway">Dựng gateway mới</a>, nhập tên miền. Đoạn compose tự điền theo.</li>
+      <li>Trên máy mới, dán đoạn đó vào Portainer (Stacks → Add stack → Web editor) rồi Deploy.</li>
+      <li>Trong tunnel Cloudflare của máy mới, trỏ tên miền vào <strong>HTTP 127.0.0.1:3344</strong>.</li>
+      <li>Lấy mã cài đặt trong log của container, mở tên miền để tạo tài khoản quản trị.</li>
     </ol>
     <p>Gateway là NAS Synology có bật tường lửa: xem <strong>Tường lửa Synology</strong> trong <a href="/#settings">Cài đặt</a> trên trang của NAS đó, có sẵn port và dải IP cần cho phép.</p>
+  </section>
+  <section>
+    <h2>Các máy trong VPN thấy nhau</h2>
+    <p>Mặc định bật: gọi nhau bằng IP VPN, ví dụ 10.88.88.3. Tắt trong <a href="/#settings">Cài đặt</a>.</p>
+    <p>Hai máy cùng cài chương trình LHTunnel (Windows, Docker, Linux) tự nối thẳng với nhau, không vòng qua gateway. Mạng không cho phép thì vẫn đi qua gateway. Điện thoại và máy dùng file .conf luôn đi qua gateway.</p>
+  </section>
+  <section>
+    <h2>Nâng cấp bản Docker</h2>
+    <p>Dùng image <strong>lht99/lhtpunch:latest</strong>. Portainer: mở stack → Update the stack, bật <strong>Re-pull image</strong>. Dùng lệnh thì chạy trong thư mục cài:</p>
+    <pre>cd /opt/lht &amp;&amp; sudo docker compose pull &amp;&amp; sudo docker compose up -d</pre>
+    <p>Máy, khóa và cấu hình được giữ nguyên.</p>
   </section>
   <section>
     <h2>Không kết nối được</h2>

@@ -7,20 +7,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-W=$(mktemp -d); NS="cli natc inet natg gw"; HOSTNAME_=punch.example.com URL=https://punch.example.com
+W=$(mktemp -d); NS="cli natc inet natg gw cli2 natd"; HOSTNAME_=punch.example.com URL=https://punch.example.com
 on() { ip netns exec "$@"; }
 step() { echo "== $*"; }
 finish() {
     code=$?
     if [ $code != 0 ]; then
         echo "FAILED"; tail -n 40 "$W"/*.log || true
-        for n in cli gw; do echo "-- $n"; on $n wg show all endpoints || true; on $n wg show all latest-handshakes || true; on $n ip rule || true; done
+        for n in cli cli2 gw; do echo "-- $n"; on $n wg show all endpoints || true; on $n wg show all latest-handshakes || true; on $n ip rule || true; done
         on gw iptables -S || true
     fi
     pkill -f 'wgpunch.start' 2>/dev/null || true
     kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true
     for n in $NS; do ip netns del $n 2>/dev/null || true; done
-    rm -rf "$W" /etc/netns/cli; exit $code
+    rm -rf "$W" /etc/netns/cli /etc/netns/cli2; exit $code
 }
 trap finish EXIT
 until_ok() { local n=$1; shift; for _ in $(seq "$n"); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 1; done; echo "gave up: $*"; return 1; }
@@ -31,20 +31,23 @@ join() { ip link add "$2" netns "$1" type veth peer name "$5" netns "$4"; on "$1
 join cli eth0 192.168.1.2/24 natc lan 192.168.1.1/24
 join natc wan 8.8.4.4/24 inet c 8.8.4.1/24
 join natg wan 1.1.1.1/24 inet g 1.1.1.254/24
+join cli2 eth0 192.168.1.2/24 natd lan 192.168.1.1/24
+join natd wan 8.8.8.8/24 inet d 8.8.8.1/24
 join gw eth0 10.0.0.2/24 natg lan 10.0.0.1/24
 on inet ip addr add 9.9.9.9/32 dev lo
 on inet ip addr add 169.254.169.254/32 dev lo  # Stands for the metadata service of a cloud machine.
 on cli ip route add default via 192.168.1.1; on natc ip route add default via 8.8.4.1
+on cli2 ip route add default via 192.168.1.1; on natd ip route add default via 8.8.8.1
 on gw ip route add default via 10.0.0.1; on natg ip route add default via 1.1.1.254
-for n in natc inet natg; do on $n sysctl -qw net.ipv4.ip_forward=1; done
-for n in natc natg; do
+for n in natc inet natg natd; do on $n sysctl -qw net.ipv4.ip_forward=1; done
+for n in natc natg natd; do
     # Like every router: nothing from the Internet for itself. Otherwise the first packet of a punch takes the port.
     on $n iptables -A INPUT -i wan -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP
     on $n iptables -P FORWARD DROP; on $n iptables -A FORWARD -i lan -j ACCEPT
     on $n iptables -A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
     on $n iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
 done
-mkdir -p /etc/netns/cli; printf '127.0.0.1 localhost\n9.9.9.9 %s\n' $HOSTNAME_ > /etc/netns/cli/hosts
+for n in cli cli2; do mkdir -p /etc/netns/$n; printf '127.0.0.1 localhost\n9.9.9.9 %s\n' $HOSTNAME_ > /etc/netns/$n/hosts; done
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$HOSTNAME_" -addext "subjectAltName=DNS:$HOSTNAME_" -keyout "$W/key" -out "$W/cert" 2>/dev/null
 export SSL_CERT_FILE=$W/cert
 
@@ -66,7 +69,8 @@ account gw
 [ "$(on cli curl -4s --cacert "$W/cert" $URL/ip | get ip)" = 8.8.4.4 ]
 
 step "Client: enrol, punch, everything through the gateway"
-CODE=$(ask /api/link '{"name":"ci","mode":"client"}' | get env | sed -n 's/^PUNCH_CODE: "\(.*\)"/\1/p')
+ask /api/phone '{"name":"ci"}' >/dev/null  # As on the page: the client first, then the program that takes it over.
+CODE=$(ask /api/link '{"name":"ci","mode":"client","existing":true}' | get compose | sed -n 's/^ *PUNCH_CODE: "\(.*\)"/\1/p')
 client() {
     on cli env STATE_DIR="$W/cli" WG_MODE=client PUNCH_URL=$URL PUNCH_CODE="$CODE" bash -c 'mkdir -p "$STATE_DIR"; exec python3 -m wgpunch.start' >> "$W/cli.log" 2>&1 &
     CLIENT=$!
@@ -82,6 +86,85 @@ if on cli ping -c1 -W2 169.254.169.254 >/dev/null; then echo "a client reaches t
 on cli curl -4s --cacert "$W/cert" $URL/ip | tee "$W/ip"; echo
 [ "$(get ip < "$W/ip")" = 1.1.1.1 ]
 grep -q "$URL" "$W/cli.log"
+
+step "Two clients behind their own NATs reach each other directly"
+ask /api/phone '{"name":"ci2"}' >/dev/null
+CODE2=$(ask /api/link '{"name":"ci2","mode":"client","existing":true}' | get compose | sed -n 's/^ *PUNCH_CODE: "\(.*\)"/\1/p')
+client2() {
+    on cli2 env STATE_DIR="$W/cli2" WG_MODE=client PUNCH_URL=$URL PUNCH_CODE="$CODE2" bash -c 'mkdir -p "$STATE_DIR"; exec python3 -m wgpunch.start' >> "$W/cli2.log" 2>&1 &
+    CLIENT2=$!
+}
+reach() { on cli ping -c1 -W1 10.88.88.3 && on cli2 ping -c1 -W1 10.88.88.2; }
+direct() { on cli wg show lht allowed-ips | grep -q '10.88.88.3/32' && on cli2 wg show lht allowed-ips | grep -q '10.88.88.2/32'; }
+relayed() { ! on cli wg show lht allowed-ips | grep -q '10.88.88.3/32' && ! on cli2 wg show lht allowed-ips | grep -q '10.88.88.2/32' && reach; }
+alone() { [ "$(on "$1" wg show lht peers | wc -l)" = 1 ]; }
+client2
+until_ok 60 reach
+until_ok 90 direct
+reach
+SHOWN='import json,sys; print({c["name"]: c["direct"] for c in json.load(sys.stdin)["clients"]})'
+until_ok 30 bash -c "ip netns exec cli curl -4s --cacert $W/cert -b $W/jar -H 'Origin: $URL' -d '{}' $URL/api/status | python3 -c '$SHOWN' | grep -q \"'ci': \['ci2'\]\""
+
+step "Direct: works while the gateway is away"
+on inet iptables -I FORWARD -o g -j DROP; on inet iptables -I FORWARD -i g -j DROP
+sleep 5; for _ in 1 2 3; do reach >/dev/null; done
+on inet iptables -D FORWARD -o g -j DROP; on inet iptables -D FORWARD -i g -j DROP
+until_ok 60 on cli ping -c1 -W1 10.88.88.1; until_ok 60 on cli2 ping -c1 -W1 10.88.88.1
+
+step "Direct way closed: back through the gateway, and direct again when it opens"
+on inet iptables -I FORWARD -i c -o d -j DROP; on inet iptables -I FORWARD -i d -o c -j DROP
+until_ok 60 relayed
+on inet iptables -D FORWARD -i c -o d -j DROP; on inet iptables -D FORWARD -i d -o c -j DROP
+until_ok 90 direct; reach >/dev/null
+
+step "Only one direction closed"
+on inet iptables -I FORWARD -i c -o d -j DROP
+until_ok 240 relayed
+on inet iptables -D FORWARD -i c -o d -j DROP
+
+step "The other client starts again"
+kill -TERM $CLIENT2; until_ok 20 bash -c '! ip netns exec cli2 ip link show lht'
+client2
+until_ok 90 direct; reach >/dev/null
+
+step "The gateway program starts again"
+pkill -f 'STATE_DIR' || true; for p in $(ip netns pids gw); do if tr '\0' ' ' < /proc/$p/cmdline | grep -q wgpunch; then kill $p || true; fi; done
+sleep 3; reach >/dev/null
+gateway gw
+until_ok 30 on cli curl -4sf -m 3 --cacert "$W/cert" $URL/healthz
+ask /api/login '{"username":"admin","password":"only for this test"}'; echo
+for _ in $(seq 15); do sleep 2; direct; reach >/dev/null; done
+
+step "A blocked client is cut off by the others too"
+ask /api/access '{"name":"ci2","blocked":true,"until":0}'; echo
+until_ok 60 alone cli
+if on cli ping -c2 -W2 10.88.88.3 >/dev/null; then echo "reached although blocked"; exit 1; fi
+ask /api/access '{"name":"ci2","blocked":false,"until":0}'; echo
+until_ok 150 reach; until_ok 120 direct
+
+step "Clients see each other, or not, as set on the page"
+between() { ask /api/settings "{\"endpoint\":\"1.1.1.1:51888\",\"internet\":true,\"dns\":\"\",\"between\":$1}"; echo; }
+dropped() { on gw iptables -t mangle -C FORWARD -i lht -o lht -j DROP; }
+between false; until_ok 10 dropped
+until_ok 60 alone cli; until_ok 60 alone cli2
+if on cli ping -c2 -W2 10.88.88.3 >/dev/null; then echo "clients still see each other"; exit 1; fi
+on cli ping -c1 -W2 10.88.88.1 >/dev/null; on cli ping -c1 -W2 9.9.9.9 >/dev/null
+between true; until_ok 10 bash -c "! ip netns exec gw iptables -t mangle -C FORWARD -i lht -o lht -j DROP"
+until_ok 30 reach; until_ok 120 direct
+
+step "A NAT that changes the port: through the gateway, whose port is open"
+kill -TERM $CLIENT2; until_ok 20 bash -c '! ip netns exec cli2 ip link show lht'
+on natg iptables -t nat -A PREROUTING -i wan -p udp --dport 51888 -j DNAT --to 10.0.0.2
+on natg iptables -A FORWARD -i wan -p udp --dport 51888 -j ACCEPT
+on natd iptables -t nat -F POSTROUTING; on natd iptables -t nat -A POSTROUTING -o wan -p udp -j MASQUERADE --random; on natd iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
+client2
+until_ok 90 reach
+for _ in $(seq 20); do sleep 4; reach >/dev/null; done
+if direct; then echo "direct through a NAT that changes the port?"; fi
+kill -TERM $CLIENT2; until_ok 20 bash -c '! ip netns exec cli2 ip link show lht'
+ask /api/remove '{"name":"ci2"}'; echo
+on natg iptables -t nat -F PREROUTING; on natg iptables -D FORWARD -i wan -p udp --dport 51888 -j ACCEPT
+until_ok 60 alone cli
 
 step "A flushed firewall is repaired"
 on gw iptables -t nat -F POSTROUTING

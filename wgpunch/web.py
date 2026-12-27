@@ -12,7 +12,7 @@ import threading
 import time
 import zipfile
 
-from . import files, qr, totp
+from . import files, linux, qr, totp
 from .peers import wireguard_conf
 from .server_common import Refused, token_hash
 
@@ -91,6 +91,16 @@ def windows_package(settings):
                 archive.write(path, "LHT/" + name.split("/")[1])
         archive.writestr("LHT/punch.json", json.dumps(settings))
     return buffer.getvalue()
+
+
+def compose(mode, **settings):
+    """The compose file of the released image, filled in and without the notes for people who edit it by hand."""
+    with open(os.path.join(ROOT, "deploy", "compose.%s.yml" % mode), encoding="utf-8") as handle:
+        text = handle.read()
+    text = re.sub(r"(?m)^(\s*[^#\s].*?)\s+#.*$", r"\1", text)
+    for key, value in settings.items():
+        text = re.sub(r"(?m)^(\s*%s:).*$" % key, lambda line: '%s "%s"' % (line.group(1), value), text)
+    return text
 
 
 class Web:
@@ -250,10 +260,14 @@ class Web:
 
     # Install links
 
-    def new_link(self, name, mode, domain, limits=None):
-        """Mode client: a machine that uses this gateway. Mode gateway: another gateway with its own hostname."""
+    def new_link(self, name, mode, domain, limits=None, existing=False):
+        """Mode client: a machine that uses this gateway; existing: the program takes over a client made on the page. Mode gateway: another gateway with its own hostname."""
         if mode == "client":
-            self.peers.check_name(name)
+            if existing:
+                if self.peers.lookup(name).get("agent"):
+                    raise Refused(409, "Máy này đã cài chương trình. Muốn cài lại: xóa rồi thêm mới")
+            else:
+                self.peers.check_name(name)
             domain = ""
         elif mode == "gateway":
             domain = domain.strip().lower() if isinstance(domain, str) else ""
@@ -270,15 +284,17 @@ class Web:
             self._clean()
             for old in [k for k, value in self.links.items() if value[1:4] == (name, mode, domain)]:
                 del self.links[old]
-            self.links[token_hash(code)] = (time.monotonic() + LINK_SECONDS, name, mode, domain, limits)
+            self.links[token_hash(code)] = (time.monotonic() + LINK_SECONDS, name, mode, domain, limits, existing)
         base = "%s/punch/-/i/%s" % (self.app.config()["url"], code)
         answer = {"mode": mode, "name": name or domain, "minutes": LINK_SECONDS // 60,
                   "windows": "irm %s/windows.ps1 | iex" % base, "windows_file": "/punch/-/i/%s/LHT-Windows-%s.zip" % (code, mode),
-                  "docker": "curl -4fsSL %s/docker.sh | sudo bash" % base, "docker_file": "/punch/-/i/%s/lht-docker-%s.tar.gz" % (code, mode)}
+                  "docker": "curl -4fsSL %s/docker.sh | sudo bash" % base, "compose": self.compose(mode, domain, code)}
         if mode == "client":
-            answer["env"] = 'PUNCH_URL: "%s"\nPUNCH_CODE: "%s"' % (self.app.config()["url"], code)
             answer["linux"] = "curl -4fsSL %s/linux.sh | sudo bash" % base
         return answer
+
+    def compose(self, mode, domain, code):
+        return compose(mode, DOMAIN=domain) if mode == "gateway" else compose(mode, PUNCH_URL=self.app.config()["url"], PUNCH_CODE=code)
 
     def download(self, code, name):
         with self.lock:
@@ -295,6 +311,8 @@ class Web:
         if name not in SCRIPTS or (name == "linux.sh" and mode != "client"):
             raise Refused(404, "not found")
         text = asset(name).replace("@URL@", url).replace("@CODE@", code).replace("@MODE@", mode)
+        if name == "docker.sh":
+            text = text.replace("@COMPOSE@", self.compose(mode, domain, code).strip())
         return text.encode("utf-8"), "text/plain; charset=utf-8"
 
     def enroll(self, code, key, app=False):
@@ -308,6 +326,8 @@ class Web:
         if entry is None or entry[2] != "client":
             raise Refused(404, "Link cài đã dùng hoặc hết hạn; hãy tạo link mới")
         try:
+            if entry[5]:
+                return self.peers.adopt(entry[1], key, app=app is True)
             return self.peers.add(entry[1], key, agent=True, app=app is True, limits=entry[4])
         except Exception:
             with self.lock:
@@ -384,8 +404,11 @@ class Web:
         """For new clients, or those of one client."""
         config = self.app.config()
         own = config["clients"].get(name, {}) if name else {}
-        return {"endpoint": config["endpoint"], "internet": own.get("internet", config.get("phone_internet", True)),
-                "dns": own.get("dns", config.get("phone_dns", "1.1.1.1, 9.9.9.9"))}
+        result = {"endpoint": config["endpoint"], "internet": own.get("internet", config.get("phone_internet", True)),
+                  "dns": own.get("dns", config.get("phone_dns", "1.1.1.1, 9.9.9.9"))}
+        if not name and not self.peers.store:  # Windows has no such rule.
+            result["between"] = not config.get("clients_apart", False)
+        return result
 
     @staticmethod
     def clean(internet, dns):
@@ -422,10 +445,15 @@ class Web:
         except (AttributeError, ValueError):
             raise Refused(400, "Địa chỉ server phải có dạng IPv4-public:port")
         internet, dns = self.clean(internet, dns)
+        if type(data.get("between", True)) is not bool:
+            raise Refused(400, "invalid between")
         with self.peers.lock:
             config = files.load(self.app.config_path)
             config.update(endpoint=endpoint, phone_internet=internet, phone_dns=dns)
+            if "between" in data:
+                config["clients_apart"] = not data["between"]
             files.save(self.app.config_path, config)
+        linux.changed.set()
         return self.settings()
 
     @staticmethod
@@ -442,6 +470,7 @@ class Web:
             for client in clients:
                 own = self.settings(client["name"])
                 client.update(internet=own["internet"], dns=own["dns"])
+                client["direct"] = self.app.pairs.live(client["name"]) if client["agent"] else []
                 client["punch"] = None if client["agent"] or not client["address"] else self.punch_link(client["address"])
                 client["qr"] = bool(config["clients"].get(client["name"], {}).get("private_key"))
                 client["share"] = config["clients"].get(client["name"], {}).get("share", {}).get("user", "")
@@ -450,7 +479,8 @@ class Web:
         if path == "/api/otp-new":
             return self.otp_start()
         if path == "/api/link":
-            return self.new_link(data.get("name"), data.get("mode", "client"), data.get("domain"), self.peers.limits(data.get("until", 0), data.get("quota", 0)))
+            return self.new_link(data.get("name"), data.get("mode", "client"), data.get("domain"),
+                                 self.peers.limits(data.get("until", 0), data.get("quota", 0)), data.get("existing") is True)
         if path == "/api/phone":
             return self.phone(data.get("name"), limits=self.peers.limits(data.get("until", 0), data.get("quota", 0)))
         if path == "/api/client":
@@ -470,6 +500,8 @@ class Web:
             return {"code": self.peers.punch_code(data["name"], new=True)}
         if path == "/api/new-qr":
             return self.phone(data.get("name"), again=True)
+        if path == "/api/gateway-compose":
+            return {"compose": compose("gateway")}
         if path == "/api/firewall":
             network = self.peers.network()
             return {"udp": self.peers.wg.listen_port(), "subnet": str(network.network_address), "mask": str(network.netmask)}

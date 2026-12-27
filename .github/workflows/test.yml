@@ -44,7 +44,7 @@ jobs:
       - name: The image runs with the rights of the compose file
         run: |
           docker build -t lht:test .
-          sed -e 's#image: .*#image: lht:test#' -e 's#DOMAIN: .*#DOMAIN: "punch.example.com"\n      ENDPOINT: "1.1.1.1:51888"#' deploy/compose.gateway.yml > /tmp/compose.yml
+          sed -e 's#image: .*#image: lht:test#' -e '/pull_policy:/d' -e 's#DOMAIN: .*#DOMAIN: "punch.example.com"\n      ENDPOINT: "1.1.1.1:51888"#' deploy/compose.gateway.yml > /tmp/compose.yml
           docker compose -f /tmp/compose.yml up -d
           for _ in $(seq 40); do docker exec lht python /app/healthcheck.py 2>/dev/null && OK=1 && break; sleep 1; done
           docker logs lht
@@ -56,3 +56,18 @@ jobs:
           docker restart lht
           sleep 5
           docker exec lht python /app/healthcheck.py
+      - name: The install command of the page
+        run: |
+          docker rm -f lht && sudo ip link del lht && sudo rm -rf /opt/lht
+          # The image of this commit instead of the published one.
+          python3 - > /tmp/install.sh <<'END'
+          from wgpunch import web
+          text = web.compose("gateway", DOMAIN="punch.example.com") + '      ENDPOINT: "1.1.1.1:51888"'
+          text = text.replace("lht99/lhtpunch:latest", "lht:test").replace("    pull_policy: always\n", "")
+          print(web.asset("docker.sh").replace("@MODE@", "gateway").replace("@COMPOSE@", text).replace("$COMPOSE -f compose.yml pull", "true"))
+          END
+          sudo LHT_HOME=/opt/lht2 bash < /tmp/install.sh | tee /tmp/install.log
+          grep -q 'Mã cài đặt: [0-9]' /tmp/install.log
+          sudo docker exec lht2 wg show lht2
+          sudo test -f /opt/lht2/state/server.json
+          if sudo LHT_HOME=/opt/lht2 bash < /tmp/install.sh; then echo "installed over an existing one"; exit 1; fi

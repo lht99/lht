@@ -1,7 +1,8 @@
 # LHTunnel gateway: nhận client, chia sẻ Internet, có trang quản trị.
 services:
   lht:
-    image: docker.io/lht99/lhtpunch:latest   # hoặc ghcr.io/lht99/lhtpunch:latest
+    image: lht99/lhtpunch:latest   # hoặc ghcr.io/lht99/lhtpunch:latest
+    pull_policy: always            # mỗi lần deploy đều lấy bản mới nhất
     container_name: lht
     network_mode: host
     restart: unless-stopped

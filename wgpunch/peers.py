@@ -256,6 +256,21 @@ class Peers:
             self.wg.run("set", self.wg.interface, "peer", key, "allowed-ips", allowed)
             return self.describe(config, name, "%s/%d" % (address, own.network.prefixlen), own)
 
+    def adopt(self, name, key, app=False):
+        """The installed program takes over a client made on the page: same address and limits, a key only that machine has."""
+        with self.lock:
+            if not isinstance(key, str) or not KEY.fullmatch(key):
+                raise Refused(400, "Public key không hợp lệ")
+            if key == self.app.config()["public_key"] or key in self.conf() or self.wg.peer(key) is not None:
+                raise Refused(409, "Public key này đã được dùng")
+            result, token = self.replace_key(name, key), secrets.token_urlsafe(32)
+            config = files.load(self.app.config_path)
+            client = config["clients"][name]
+            client.update(token_sha256=token_hash(token), agent=True, app=app)
+            client.pop("share", None)  # There is no QR code to show any more.
+            files.save(self.app.config_path, config)
+            return dict(result, token=token)
+
     def saved(self, name):
         """(description, private key) of a phone whose key was made here."""
         client = self.lookup(name)

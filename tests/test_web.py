@@ -180,6 +180,46 @@ class WebTest(unittest.TestCase):
         for name, status in (("laptop", 409), ("a b", 400), ("x\n[Peer]", 400), (None, 400)):
             self.assertEqual(self.post("/api/link", {"name": name})[0], status)
 
+    def test_docker_uses_the_released_image(self):
+        self.login()
+        for wanted in ({"name": "nas"}, {"mode": "gateway", "domain": "gw2.example.com"}):
+            data = self.post("/api/link", wanted)[1]
+            code, text = data["docker"].split("/")[6], data["compose"]
+            for line in ("    image: lht99/lhtpunch:latest\n", "    pull_policy: always\n", "      - /opt/lht/state:/state\n", '      WG_MODE: "%s"\n' % data["mode"]):
+                self.assertIn(line, text)
+            self.assertNotIn("example.com", text.replace(URL, "").replace("gw2.example.com", ""))
+            self.assertNotIn("MA_CAI", text)
+            if data["mode"] == "client":
+                self.assertIn('PUNCH_URL: "%s"\n      PUNCH_CODE: "%s"\n' % (URL, code), text)
+            script = self.raw("GET", "/punch/-/i/%s/docker.sh" % code)[1].decode()
+            self.assertIn(text.strip(), script)
+            self.assertNotRegex(script, "@[A-Z]+@")
+            self.assertNotIn("docker build", script)
+
+    def test_program_takes_over_a_client_made_on_the_page(self):
+        self.login()
+        self.assertEqual(self.post("/api/link", {"name": "pc", "existing": True})[0], 404)
+        self.assertEqual(self.post("/api/phone", {"name": "pc", "quota": 10 ** 9})[0], 200)
+        self.assertEqual(self.post("/api/share", {"name": "pc", "user": "guest"})[0], 200)
+        data = self.post("/api/link", {"name": "pc", "existing": True})[1]
+        code, key = data["docker"].split("/")[6], "D" * 42 + "A="
+        self.assertTrue(self.post("/api/qr", {"name": "pc"})[0] == 200)  # Nothing changes before the program is installed.
+        for bad, status in (("bad", 400), (None, 400), (KEY, 409), (NEW, 409), (SERVER_KEY, 400)):
+            self.assertEqual(self.post("/enroll", {"code": code, "public_key": bad})[0], status)
+        status, client = self.post("/enroll", {"code": code, "public_key": key})
+        self.assertEqual((status, client["address"], client["listen_port"]), (200, "10.88.88.3/24", 51822))
+        self.assertEqual(self.wg.allowed, {KEY: "10.88.88.2/32", key: "10.88.88.3/32"})
+        saved = files.load(self.path)["clients"]["pc"]
+        self.assertEqual((saved["agent"], saved["quota"], saved["token_sha256"]), (True, 10 ** 9, token_hash(client["token"])))
+        self.assertFalse({"private_key", "share", "punch_code"} & set(saved))
+        self.assertEqual(self.post("/enroll", {"code": code, "public_key": "E" * 42 + "A="})[0], 404)
+        self.assertEqual(self.post("/api/link", {"name": "pc", "existing": True})[0], 409)
+
+    def test_gateway_compose(self):
+        self.assertEqual(self.post("/api/gateway-compose")[0], 401)
+        self.login()
+        self.assertIn('DOMAIN: "punch.example.com"\n', self.post("/api/gateway-compose")[1]["compose"])
+
     def test_phone(self):
         self.login()
         status, data = self.post("/api/phone", {"name": "phone"})
@@ -219,11 +259,12 @@ class WebTest(unittest.TestCase):
     def test_settings(self):
         self.assertEqual(self.post("/api/settings")[0], 401)
         self.login()
-        good = {"endpoint": "9.9.9.9:51888", "internet": False, "dns": "9.9.9.9 1.1.1.1"}
-        self.assertEqual(self.post("/api/settings")[1], {"endpoint": "1.1.1.1:51888", "internet": True, "dns": "1.1.1.1, 9.9.9.9"})
-        for bad in ({"endpoint": "10.0.0.1:5"}, {"endpoint": "9.9.9.9:0"}, {"endpoint": "9.9.9.9:5\nx"}, {"endpoint": None}, {"dns": "x\nPostUp = y"}, {"dns": None}, {"internet": "no"}):
+        good = {"endpoint": "9.9.9.9:51888", "internet": False, "dns": "9.9.9.9 1.1.1.1", "between": False}
+        self.assertEqual(self.post("/api/settings")[1], {"endpoint": "1.1.1.1:51888", "internet": True, "dns": "1.1.1.1, 9.9.9.9", "between": True})
+        for bad in ({"between": 1}, {"endpoint": "10.0.0.1:5"}, {"endpoint": "9.9.9.9:0"}, {"endpoint": "9.9.9.9:5\nx"}, {"endpoint": None}, {"dns": "x\nPostUp = y"}, {"dns": None}, {"internet": "no"}):
             self.assertEqual(self.post("/api/settings", dict(good, **bad))[0], 400, bad)
         self.assertEqual(self.post("/api/settings", good), (200, dict(good, dns="9.9.9.9, 1.1.1.1")))
+        self.assertTrue(files.load(self.path)["clients_apart"])
         conf = self.post("/api/phone", {"name": "phone"})[1]["conf"]
         self.assertIn("Endpoint = 9.9.9.9:51888\nAllowedIPs = 10.88.88.0/24\n", conf)
         self.assertNotIn("DNS", conf)
@@ -234,15 +275,15 @@ class WebTest(unittest.TestCase):
             self.assertEqual(self.post("/api/link", {"mode": "gateway", "domain": domain})[0], 400, domain)
         data = self.post("/api/link", {"mode": "gateway", "domain": "https://GW2.example.com/"})[1]
         self.assertNotIn("linux", data)
-        self.assertNotIn("env", data)
+        self.assertIn('DOMAIN: "gw2.example.com"\n', data["compose"])
+        code = data["docker"].split("/")[6]
         for _ in range(2):  # Holds no secret: not used up.
-            _, archive = self.raw("GET", data["docker_file"])
+            _, archive = self.raw("GET", "/punch/-/i/%s/lht-docker-gateway.tar.gz" % code)
         env = tarfile.open(fileobj=io.BytesIO(archive)).extractfile("lht/.env").read()
         self.assertEqual(env, b"WG_MODE=gateway\nDOMAIN=gw2.example.com\n")
         _, archive = self.raw("GET", data["windows_file"])
         with zipfile.ZipFile(io.BytesIO(archive)) as package:
             self.assertEqual(json.loads(package.read("LHT/punch.json")), {"mode": "gateway", "domain": "gw2.example.com"})
-        code = data["docker_file"].split("/")[4]
         self.assertEqual(self.post("/enroll", {"code": code, "public_key": NEW})[0], 404)
         self.assertEqual(self.raw("GET", "/punch/-/i/%s/LHT-Windows-client.zip" % code)[0].status, 404)
 

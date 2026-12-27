@@ -1,22 +1,24 @@
 # LHTunnel
 
-WireGuard cho máy nằm sau NAT, không cần mở port trên router. Cloudflare Tunnel chỉ cho gateway biết IP public của client để punch;
+VPN WireGuard cho máy nằm sau NAT, chạy bằng một container Docker. Cloudflare Tunnel chỉ cho gateway biết IP public của client;
 dữ liệu VPN đi thẳng giữa hai máy.
-
-- **Gateway** (mặc định): nhận client, chia sẻ Internet, có trang quản trị, cấp QR cho điện thoại.
-- **Client**: đưa toàn bộ mạng của máy qua gateway.
-- Chạy trên `linux/amd64` và `linux/arm64`. Cần Linux có WireGuard trong kernel.
 
 *WireGuard gateway and client for machines behind NAT. A Cloudflare Tunnel only reveals the public IP of a client; VPN traffic goes direct.*
 
-## Gateway
+## Dựng gateway
 
-Dán vào Portainer (Stacks → Web editor) hoặc lưu thành `compose.yml`, sửa `DOMAIN`:
+Cần: Linux (VPS, NAS) có Docker, WireGuard trong kernel, và một Cloudflare Tunnel đang chạy trên máy đó.
+Chạy trên `amd64` và `arm64`.
+
+1. **Dán compose.** Portainer: Stacks → Add stack → tên `lht` → Web editor. Sửa `DOMAIN` rồi bấm Deploy the stack.
+
+   NAS Synology: tạo thư mục `docker/lht/state` trong File Station và đổi `/opt/lht/state` thành `/volume1/docker/lht/state`.
 
 ```yaml
 services:
   lht:
     image: lht99/lhtpunch:latest
+    pull_policy: always
     container_name: lht
     network_mode: host
     restart: unless-stopped
@@ -25,6 +27,10 @@ services:
     cap_add: [NET_ADMIN, NET_RAW]
     security_opt:
       - no-new-privileges:true
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     tmpfs:
       - /tmp
       - /run
@@ -35,44 +41,28 @@ services:
       DOMAIN: "punch.example.com"
 ```
 
-1. Trong Cloudflare Tunnel của máy đó, trỏ `DOMAIN` tới HTTP `127.0.0.1:3344`.
-2. Lấy mã trong log: `docker logs lht`
-3. Mở tên miền, nhập mã và tạo mật khẩu quản trị.
+   Không có Portainer: lưu thành `/opt/lht/compose.yml`, chạy `cd /opt/lht && sudo docker compose up -d`.
 
-## Client
+2. **Cloudflare Tunnel** của máy đó: thêm hostname đúng như `DOMAIN`, loại **HTTP**, địa chỉ `127.0.0.1:3344`.
+   cloudflared chạy trong Docker thì phải dùng `network_mode: host`.
+3. **Lấy mã cài đặt** 8 số trong Logs của container `lht`, hoặc: `sudo docker logs lht 2>&1 | grep 'Mã cài đặt' | tail -1`
+4. **Mở tên miền**, nhập mã, đặt tên đăng nhập và mật khẩu.
+5. VPS hoặc NAS có tường lửa: cho phép **UDP 51888** đi vào.
 
-Trên trang quản trị: **Thêm máy** → client. Dùng compose ở trên, thay phần `environment` bằng hai dòng mã được cấp:
+## Thêm máy
 
-```yaml
-    environment:
-      WG_MODE: "client"
-      PUNCH_URL: "https://punch.example.com"
-      PUNCH_CODE: "..."
-```
+Trên trang quản trị, bấm **Thêm máy**:
 
-Mọi kết nối của máy sẽ đi qua gateway, trừ mạng LAN. Dừng container thì mạng trở lại như cũ.
+- **Điện thoại:** quét QR bằng ứng dụng WireGuard. Trước mỗi lần bật VPN, mở link punch của máy đó.
+- **Windows:** file `.conf`, một lệnh PowerShell, hoặc gói `.zip` có `Install.cmd`.
+- **VPS, NAS, Linux:** một lệnh, hoặc compose đã điền sẵn để dán vào Portainer.
 
-## Điện thoại
+## Nâng cấp
 
-**Thêm máy** → Điện thoại, quét QR bằng ứng dụng WireGuard. Trước mỗi lần bật, mở `https://DOMAIN/punch/3` (số cuối của IP VPN, hoặc tên máy). Lần đầu dùng link có mã trên trang quản trị, trình duyệt sẽ nhớ.
+Portainer: mở stack → Update the stack, bật **Re-pull image**. Dòng lệnh:
 
-## Biến môi trường
+    cd /opt/lht && sudo docker compose pull && sudo docker compose up -d
 
-| Biến | Mặc định | |
-|---|---|---|
-| `WG_MODE` | `gateway` | `gateway` hoặc `client` |
-| `DOMAIN` | | gateway: tên miền trên Cloudflare Tunnel |
-| `WG_NAME` | `lht` | tên interface |
-| `UDP_PORT` | `51888` | port WireGuard, lần chạy đầu |
-| `HTTP_PORT` | `3344` | port cho Cloudflare Tunnel, lần chạy đầu |
-| `NETWORK` | `10.88.88.0/24` | dải VPN, lần chạy đầu |
-| `ENDPOINT` | tự tìm | IP public:port của gateway, lần chạy đầu |
-| `RESET_PASSWORD` | | quên mật khẩu: đặt `1` rồi deploy, lấy mã trong log. Lần sau đổi giá trị khác |
-| `RESET_OTP` | | mất điện thoại OTP: đặt `1` rồi deploy để tắt OTP, mật khẩu giữ nguyên |
-| `PUNCH_URL`, `PUNCH_CODE` | | client: lấy ở trang quản trị |
+Máy, khóa và cấu hình được giữ nguyên.
 
-`/opt/lht/state` chứa khóa bí mật và cấu hình: hãy sao lưu và giữ kín.
-
-**Giới hạn:** punch cần NAT giữ nguyên port UDP. Mạng 4G/CGNAT thường đổi port; khi đó hãy mở port UDP trên gateway.
-
-Mã nguồn, hướng dẫn đầy đủ, khóa bằng Cloudflare Access: https://github.com/lht99/lhtpunch · Giấy phép MIT
+Hướng dẫn thêm và mã nguồn: https://github.com/lht99/lhtpunch · Giấy phép MIT

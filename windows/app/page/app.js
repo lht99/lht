@@ -21,6 +21,7 @@ function draw(s) {
   $("state").className = "status" + (s.connected ? " on" : "");
   $("info").textContent = [s.name, s.address, new URL(s.gateway).host, s.age === null ? "" : `bắt tay ${s.age} giây trước`].filter(Boolean).join(" · ");
   $("route").textContent = s.internet ? `Toàn bộ Internet đi qua gateway. DNS: ${s.dns || "của máy"}` : "Chỉ dải VPN đi qua gateway.";
+  if (s.direct?.length) $("route").textContent += ` Đang nối thẳng với: ${s.direct.join(", ")}.`;
   $("toggle").textContent = s.on ? "Tắt VPN" : "Bật VPN";
   $("punch").hidden = !s.on;
 }
