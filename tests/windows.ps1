@@ -1,6 +1,7 @@
 # Installs LHTunnel for real: with the PowerShell command and with the .zip, as client and as gateway, and removes it again.
 # Only for a computer that is thrown away afterwards. Needs an administrator.
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $ProgressPreference = 'SilentlyContinue'
 $repo = Split-Path -Parent $PSScriptRoot
 $work = Join-Path $env:TEMP ('lht-test-' + [Guid]::NewGuid().ToString('N'))

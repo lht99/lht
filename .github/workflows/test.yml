@@ -92,14 +92,18 @@ jobs:
           fi
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Installs, connects and removes it on Windows
         shell: powershell
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\windows.ps1 2>&1 | Tee-Object -Variable shown
-          $code = $LASTEXITCODE
-          if ($code) { $text = ($shown | Out-String); $text = $text.Substring([Math]::Max(0, $text.Length - 3500)); Write-Host ('::error::' + $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')) }
+          # Into files: a program that the installer opens would hold a pipe for ever.
+          $run = Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File tests\windows.ps1' -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $null = $run.Handle
+          $code = if ($run.WaitForExit(540000)) { $run.ExitCode } else { 99 }
+          $text = (Get-Content out.txt, err.txt -Encoding UTF8 | Out-String) + "exit code $code"
+          Write-Host $text
+          if ($code) { $text = $text.Substring([Math]::Max(0, $text.Length - 3500)); Write-Host ('::error::' + $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')) }
           exit $code
