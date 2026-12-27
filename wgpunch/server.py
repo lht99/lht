@@ -257,7 +257,8 @@ def make_handler(app):
                 log.info("Đăng nhập từ %s", ip)
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
             if path == "/api/first":
-                return {"first": not app.config().get("admin_password")}
+                config = app.config()  # A name that the owner chose is not told to visitors.
+                return {"first": not config.get("admin_password"), "username": "" if config.get("admin_user") else app.web.username()}
             if path == "/api/create-password":
                 session = app.web.change_password(ip, data.get("username"), data.get("code"), data.get("password"), "setup_code")
                 log.info("Đã tạo mật khẩu quản trị, từ %s", ip)

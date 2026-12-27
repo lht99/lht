@@ -26,7 +26,7 @@ function show(home) {
   $("home").hidden = !home; $("login").hidden = home;
   clearInterval(timer);
   if (home) timer = setInterval(() => document.hidden || refresh(), 5000);
-  else { $("result").replaceChildren(); opened = null; $("username").focus(); }
+  else { $("result").replaceChildren(); opened = null; $($("username").value ? "password" : "username").focus(); }
   view();
 }
 
@@ -168,6 +168,7 @@ $("settings").onsubmit = (event) => submit(event, async () => {
 
 $("change").onsubmit = (event) => submit(event, async () => {
   if ($("new").value !== $("again").value) throw new Error("Hai lần nhập mật khẩu mới không giống nhau.");
+  $("hint").hidden = true;
   await call("password", { username: $("user2").value.trim(), old: $("old").value, new: $("new").value });
   for (const id of ["old", "new", "again"]) $(id).value = "";
   return "Đã lưu. Các máy khác phải đăng nhập lại.";
@@ -223,7 +224,9 @@ async function begin() {
   const code = location.hash.match(/^#ma=(\d{8})$/);
   if (code) history.replaceState(null, "", "/");
   try {
-    if ((await call("first")).first) {
+    const start = await call("first");
+    if (start.username) { $("username").value = start.username; $("hint").hidden = false; }
+    if (start.first) {
       $("first").hidden = false; view();
       if (code) $("code").value = code[1];
       (code ? $("pass1") : $("code")).focus();

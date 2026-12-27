@@ -127,6 +127,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post("/api/login", {"password": "a longer one"})[0], 403)
         self.assertEqual(self.post("/api/login", {"username": "boss", "password": "a longer one"})[0], 200)
         self.assertEqual(self.post("/api/status")[1]["username"], "Boss")
+        self.assertEqual(self.post("/api/first")[1], {"first": False, "username": ""})
         for bad in ("", "a b", None, "x" * 65):
             self.assertEqual(self.post("/api/password", dict(new, username=bad, old="a longer one"))[0], 400)
         self.assertIn("laptop", files.load(self.path)["clients"])
@@ -230,12 +231,12 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.raw("GET", "/punch/-/i/%s/LHT-Windows-client.zip" % code)[0].status, 404)
 
     def test_first_password_needs_the_code(self):
-        self.assertEqual(self.post("/api/first"), (200, {"first": False}))
+        self.assertEqual(self.post("/api/first"), (200, {"first": False, "username": "admin"}))
         self.assertEqual(self.post("/api/create-password", {"username": "me@home", "code": "12345678", "password": "long enough"})[0], 403)
         config = files.load(self.path)
         code = new_setup_code(config)
         files.save(self.path, config)
-        self.assertEqual(self.post("/api/first"), (200, {"first": True}))
+        self.assertEqual(self.post("/api/first"), (200, {"first": True, "username": "admin"}))
         self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"})[0], 403)
         self.assertEqual(self.post("/api/create-password", {"username": "me@home", "code": "x", "password": "long enough"})[0], 403)
         response, _ = self.raw("POST", "/api/create-password", {"username": "me@home", "code": code, "password": "long enough"})
