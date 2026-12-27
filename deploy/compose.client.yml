@@ -1,7 +1,7 @@
 # LHTunnel client: toàn bộ mạng của máy đi qua gateway, trừ mạng LAN.
 services:
   lht:
-    image: docker.io/lht99/lht:latest   # hoặc ghcr.io/lht99/lht:latest
+    image: docker.io/lht99/lhtpunch:latest   # hoặc ghcr.io/lht99/lhtpunch:latest
     container_name: lht
     network_mode: host
     restart: unless-stopped

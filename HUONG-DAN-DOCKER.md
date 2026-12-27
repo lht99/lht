@@ -1,6 +1,6 @@
 # LHTunnel bằng Docker
 
-Image: `docker.io/lht99/lht:latest` (Docker Hub) hoặc `ghcr.io/lht99/lht:latest` (GitHub).
+Image: `docker.io/lht99/lhtpunch:latest` (Docker Hub) hoặc `ghcr.io/lht99/lhtpunch:latest` (GitHub).
 
 ## Cần có
 
@@ -67,7 +67,7 @@ Mỗi bản: sửa số trong `VERSION`, commit, rồi gắn thẻ cùng số:
     git push origin main v1.0.1
 
 GitHub chạy test, gồm punch bằng WireGuard thật qua hai lớp NAT; đạt hết mới đẩy image cho Intel/AMD và ARM lên Docker Hub và GHCR, rồi tạo
-trang Release. GHCR lúc đầu là riêng tư, đổi ở GitHub → Packages → lht → Package settings.
+trang Release. GHCR lúc đầu là riêng tư, đổi ở GitHub → Packages → lhtpunch → Package settings.
 
 Không dùng GitHub Actions thì chạy trên máy Linux có buildx: `sudo docker login`, `sudo docker login ghcr.io`, rồi `sudo bash release.sh`.
 

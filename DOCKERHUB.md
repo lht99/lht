@@ -16,7 +16,7 @@ Dán vào Portainer (Stacks → Web editor) hoặc lưu thành `compose.yml`, s�
 ```yaml
 services:
   lht:
-    image: lht99/lht:latest
+    image: lht99/lhtpunch:latest
     container_name: lht
     network_mode: host
     restart: unless-stopped

@@ -19,9 +19,9 @@ jobs:
           JWT=$(jq -n '{identifier: env.USERNAME, secret: env.TOKEN}' | curl -sS --fail-with-body -H 'Content-Type: application/json' -d @- https://hub.docker.com/v2/auth/token | jq -r .access_token)
           echo "::add-mask::$JWT"
           jq -n --rawfile full DOCKERHUB.md '{description: "WireGuard cho máy sau NAT, punch qua Cloudflare Tunnel. Gateway và client, có trang quản trị.", full_description: $full}' > body.json
-          CODE=$(curl -sS -o answer.json -w '%{http_code}' -X PATCH -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' -d @body.json "https://hub.docker.com/v2/repositories/$USERNAME/lht/")
-          if [ "$CODE" = 403 ]; then
-            echo "::warning::This Docker Hub token may push images but not change the page. Paste DOCKERHUB.md there by hand, or use a token with more rights."
+          CODE=$(curl -sS -o answer.json -w '%{http_code}' -X PATCH -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' -d @body.json "https://hub.docker.com/v2/repositories/$USERNAME/lhtpunch/")
+          if [ "$CODE" = 403 ] || [ "$CODE" = 404 ]; then
+            echo "::warning::Answer $CODE. This Docker Hub token may push images but not change the page. Paste DOCKERHUB.md there by hand, or use a token with more rights."
             exit 0
           fi
           [ "$CODE" = 200 ] || { echo "::error::Docker Hub answered $CODE: $(head -c 300 answer.json)"; exit 1; }

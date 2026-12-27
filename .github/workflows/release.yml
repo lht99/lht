@@ -37,10 +37,10 @@ jobs:
           push: true
           labels: org.opencontainers.image.version=${{ env.N }}
           tags: |
-            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/lht:${{ env.N }}
-            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/lht:latest
-            ghcr.io/${{ github.repository_owner }}/lht:${{ env.N }}
-            ghcr.io/${{ github.repository_owner }}/lht:latest
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/lhtpunch:${{ env.N }}
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/lhtpunch:latest
+            ghcr.io/${{ github.repository_owner }}/lhtpunch:${{ env.N }}
+            ghcr.io/${{ github.repository_owner }}/lhtpunch:latest
       - run: git archive --format=tar.gz --prefix=lht/ -o "lht-$N.tar.gz" HEAD
       - run: gh release create "$GITHUB_REF_NAME" "lht-$N.tar.gz" deploy/compose.gateway.yml deploy/compose.client.yml --generate-notes
         env:

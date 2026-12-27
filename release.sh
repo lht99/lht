@@ -4,15 +4,15 @@
 #   sudo docker login ghcr.io    (GitHub, token có quyền write:packages)
 #   sudo bash release.sh                                    cả hai nơi, tài khoản lht99
 #   sudo bash release.sh ten_khac                           cả hai nơi, tài khoản khác
-#   sudo bash release.sh docker.io/ten1/lht ghcr.io/ten2/lht    tên khác nhau, hoặc chỉ một nơi
+#   sudo bash release.sh docker.io/ten1/lhtpunch ghcr.io/ten2/lhtpunch    tên khác nhau, hoặc chỉ một nơi
 # Chỉ một loại máy:  sudo PLATFORMS=linux/amd64 bash release.sh ...
 set -euo pipefail
 die() { echo "LỖI: $*" >&2; exit 1; }
 cd "$(dirname "$0")"
 [ $# -ge 1 ] || set -- lht99
-if [ $# = 1 ] && [[ $1 =~ ^[A-Za-z0-9-]+$ ]]; then set -- "docker.io/${1,,}/lht" "ghcr.io/${1,,}/lht"; fi
+if [ $# = 1 ] && [[ $1 =~ ^[A-Za-z0-9-]+$ ]]; then set -- "docker.io/${1,,}/lhtpunch" "ghcr.io/${1,,}/lhtpunch"; fi
 for image in "$@"; do
-    [[ $image =~ ^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+$ ]] || die "tên image không hợp lệ: $image (chữ thường, ví dụ docker.io/ten/lht)"
+    [[ $image =~ ^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+$ ]] || die "tên image không hợp lệ: $image (chữ thường, ví dụ docker.io/ten/lhtpunch)"
 done
 VERSION=$(tr -d '[:space:]' < VERSION)
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "file VERSION phải có dạng 1.0.0"
