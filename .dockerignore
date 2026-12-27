@@ -7,3 +7,4 @@ portainer.yml
 .git
 dist
 .github
+DOCKERHUB.md
