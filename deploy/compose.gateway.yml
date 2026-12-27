@@ -23,6 +23,7 @@ services:
       WG_MODE: "gateway"
       DOMAIN: "punch.example.com"      # tên miền trỏ qua Cloudflare Tunnel tới HTTP 127.0.0.1:3344
       # RESET_PASSWORD: "1"            # quên mật khẩu: bỏ dấu #, deploy, lấy mã trong log. Lần sau đổi số khác
+      # RESET_OTP: "1"                 # mất điện thoại OTP: tương tự, chỉ tắt OTP, giữ mật khẩu
       # HTTP_PORT: "3344"              # đổi nếu port đã dùng (chỉ có tác dụng ở lần chạy đầu)
       # UDP_PORT: "51888"
       # NETWORK: "10.88.88.0/24"

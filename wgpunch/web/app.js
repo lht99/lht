@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
-let timer, opened = null;  // opened: the client whose details are shown, {name, box}
+let timer, otpOn = false, opened = null;  // opened: the client whose details are shown, {name, box}
 
 async function call(path, data = {}) {
   let res, body;
@@ -26,8 +26,13 @@ function show(home) {
   $("home").hidden = !home; $("login").hidden = home;
   clearInterval(timer);
   if (home) timer = setInterval(() => document.hidden || refresh(), 5000);
-  else { $("result").replaceChildren(); opened = null; $($("username").value ? "password" : "username").focus(); }
+  else { askOtp(); $("result").replaceChildren(); opened = null; $($("username").value ? "password" : "username").focus(); }
   view();
+}
+
+// Whether signing in needs a one-time code; it may have changed since the page was loaded.
+async function askOtp() {
+  try { $("loginOtp").hidden = !(await call("first")).otp; } catch { /* Shown by the next attempt. */ }
 }
 
 function size(n) { const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + " " + u[i]; }
@@ -37,6 +42,7 @@ async function refresh() {
   try {
     const s = await call("status");
     $("problem").textContent = "";
+    otpOn = s.otp; $("changeOtp").hidden = !otpOn;
     if (!$("user2").value) $("user2").value = s.username;
     $("server").textContent = `${s.interface} · ${s.endpoint}`;
     const items = s.clients.map((c) => {
@@ -141,6 +147,7 @@ async function loadSettings() {
   try {
     const s = await call("settings");
     $("endpoint").value = s.endpoint; $("internet").checked = s.internet; $("dns").value = s.dns;
+    drawOtp();
   } catch (e) { $("problem").textContent = e.message; }
 }
 
@@ -151,6 +158,31 @@ $("synology").ontoggle = async () => {
     $("fwUdp").textContent = f.udp; $("fwSubnet").textContent = f.subnet; $("fwMask").textContent = f.mask;
   } catch (e) { $("problem").textContent = e.message; }
 };
+
+function drawOtp() {
+  $("otpState").textContent = otpOn ? "Đang bật: đăng nhập cần thêm mã trong ứng dụng." : "Đang tắt. Bật lên thì người biết mật khẩu cũng không vào được nếu không có điện thoại của bạn.";
+  $("otpStart").hidden = otpOn || !$("otpScan").hidden;
+  $("otpForm").hidden = !otpOn && $("otpScan").hidden;
+  $("otpSave").textContent = otpOn ? "Tắt OTP" : "Bật OTP"; $("otpSave").className = otpOn ? "danger" : "";
+}
+
+async function startOtp() {
+  try {
+    const r = await call("otp-new");
+    $("otpQr").replaceChildren(image("Mã QR để thêm vào ứng dụng OTP", r.qr)); $("otpSecret").textContent = r.secret;
+    $("otpScan").hidden = false; drawOtp(); $("otpPassword").focus({ preventScroll: true });
+  } catch (e) { $("problem").textContent = e.message; }
+}
+$("otpStart").onclick = startOtp;
+
+$("otpForm").onsubmit = (event) => submit(event, async () => {
+  const off = otpOn;
+  await call(off ? "otp-off" : "otp-on", { password: $("otpPassword").value, otp: $("otpCode").value });
+  event.target.reset(); $("otpScan").hidden = true; $("otpQr").replaceChildren(); $("otpSecret").textContent = "";
+  await refresh(); drawOtp();
+  $("otpState").textContent = off ? "Đã tắt OTP." : "Đã bật OTP. Lần đăng nhập sau cần thêm mã trong ứng dụng.";
+  return "";
+});
 
 async function submit(event, work) {
   event.preventDefault();
@@ -169,8 +201,8 @@ $("settings").onsubmit = (event) => submit(event, async () => {
 $("change").onsubmit = (event) => submit(event, async () => {
   if ($("new").value !== $("again").value) throw new Error("Hai lần nhập mật khẩu mới không giống nhau.");
   $("hint").hidden = true;
-  await call("password", { username: $("user2").value.trim(), old: $("old").value, new: $("new").value });
-  for (const id of ["old", "new", "again"]) $(id).value = "";
+  await call("password", { username: $("user2").value.trim(), old: $("old").value, new: $("new").value, otp: $("otp2").value });
+  for (const id of ["old", "new", "again", "otp2"]) $(id).value = "";
   return "Đã lưu. Các máy khác phải đăng nhập lại.";
 });
 
@@ -178,8 +210,8 @@ $("login").querySelector("form").onsubmit = async (event) => {
   event.preventDefault();
   const error = event.target.querySelector(".error"), button = event.target.querySelector("button");
   error.textContent = ""; button.disabled = true;
-  try { await call("login", { username: $("username").value, password: $("password").value }); $("password").value = ""; show(true); await refresh(); }
-  catch (e) { error.textContent = e.message; }
+  try { await call("login", { username: $("username").value, password: $("password").value, otp: $("otp").value }); $("password").value = $("otp").value = ""; show(true); await refresh(); }
+  catch (e) { error.textContent = e.message; $("otp").value = ""; askOtp(); }
   button.disabled = false;
 };
 
@@ -216,7 +248,9 @@ $("add").onsubmit = async (event) => {
 $("first").querySelector("form").onsubmit = (event) => submit(event, async () => {
   if ($("pass1").value !== $("pass2").value) throw new Error("Hai lần nhập mật khẩu không giống nhau.");
   await call("create-password", { code: $("code").value, username: $("user1").value.trim(), password: $("pass1").value });
-  event.target.reset(); $("first").hidden = true; show(true); await refresh();
+  const otp = $("wantOtp").checked;
+  event.target.reset(); $("first").hidden = $("hint").hidden = true; show(true); await refresh();
+  if (otp) { location.hash = "settings"; await startOtp(); $("otpBox").scrollIntoView(); }
   return "";
 });
 
@@ -225,6 +259,7 @@ async function begin() {
   if (code) history.replaceState(null, "", "/");
   try {
     const start = await call("first");
+    $("loginOtp").hidden = !start.otp;
     if (start.username) { $("username").value = start.username; $("hint").hidden = false; }
     if (start.first) {
       $("first").hidden = false; view();

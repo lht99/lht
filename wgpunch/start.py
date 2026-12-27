@@ -68,12 +68,15 @@ def run_gateway():
     if not os.path.exists(SERVER):
         new_gateway()
     config = files.load(SERVER)
-    reset = os.environ.get("RESET_PASSWORD", "").strip()
-    if reset and config.get("reset_done") != reset:  # Once for each value: the variable may stay in the compose file.
-        config["reset_done"] = reset
-        config.pop("admin_password", None)
-        files.save(SERVER, config)
-        log.warning("Đã bỏ tài khoản quản trị theo RESET_PASSWORD. Tạo lại bằng mã dưới đây.")
+    # Each value works once, so that the variable may stay in the compose file.
+    for variable, mark, keys, what in (("RESET_PASSWORD", "reset_done", ("admin_password", "otp_secret", "otp_last"), "tài khoản quản trị"),
+                                       ("RESET_OTP", "reset_otp_done", ("otp_secret", "otp_last"), "xác thực OTP")):
+        value = os.environ.get(variable, "").strip()
+        if value and config.get(mark) != value:
+            config = {key: config[key] for key in config if key not in keys}
+            config[mark] = value
+            files.save(SERVER, config)
+            log.warning("Đã bỏ %s theo %s", what, variable)
     if not config.get("admin_password"):  # Printed at every start until the password exists; only its hash is kept.
         code = new_setup_code(config)
         files.save(SERVER, config)

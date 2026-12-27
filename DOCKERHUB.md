@@ -68,10 +68,11 @@ Mọi kết nối của máy sẽ đi qua gateway, trừ mạng LAN. Dừng cont
 | `NETWORK` | `10.88.88.0/24` | dải VPN, lần chạy đầu |
 | `ENDPOINT` | tự tìm | IP public:port của gateway, lần chạy đầu |
 | `RESET_PASSWORD` | | quên mật khẩu: đặt `1` rồi deploy, lấy mã trong log. Lần sau đổi giá trị khác |
+| `RESET_OTP` | | mất điện thoại OTP: đặt `1` rồi deploy để tắt OTP, mật khẩu giữ nguyên |
 | `PUNCH_URL`, `PUNCH_CODE` | | client: lấy ở trang quản trị |
 
 `/opt/lht/state` chứa khóa bí mật và cấu hình: hãy sao lưu và giữ kín.
 
 **Giới hạn:** punch cần NAT giữ nguyên port UDP. Mạng 4G/CGNAT thường đổi port; khi đó hãy mở port UDP trên gateway.
 
-Mã nguồn, hướng dẫn đầy đủ, khóa bằng Cloudflare Access: https://github.com/lht99/lht · Giấy phép MIT
+Mã nguồn, hướng dẫn đầy đủ, khóa bằng Cloudflare Access: https://github.com/lht99/lhtpunch · Giấy phép MIT

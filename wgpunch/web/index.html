@@ -22,6 +22,10 @@
     <p id="hint" class="muted" hidden>Chưa đặt tên riêng, dùng tên mặc định này. Đổi trong Cài đặt.</p>
     <label for="password">Mật khẩu</label>
     <input id="password" type="password" autocomplete="current-password" required>
+    <div id="loginOtp" hidden>
+    <label for="otp">Mã OTP (6 số trong ứng dụng)</label>
+    <input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+    </div>
     <button>Đăng nhập</button>
     <p class="error" role="alert"></p>
   </form>
@@ -38,6 +42,7 @@
       <input id="pass1" type="password" minlength="10" maxlength="200" autocomplete="new-password" required>
       <label for="pass2">Nhập lại mật khẩu</label>
       <input id="pass2" type="password" autocomplete="new-password" required>
+      <label class="check"><input id="wantOtp" type="checkbox" checked> Bật thêm mã OTP trên điện thoại (nên dùng)</label>
       <button>Tạo tài khoản</button>
       <p class="note" role="status"></p>
     </form>
@@ -104,9 +109,33 @@
         <input id="new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
         <label for="again">Nhập lại mật khẩu mới</label>
         <input id="again" type="password" autocomplete="new-password" required>
+    <div id="changeOtp" hidden>
+    <label for="otp2">Mã OTP (6 số trong ứng dụng)</label>
+    <input id="otp2" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+    </div>
         <button>Lưu tài khoản</button>
         <p class="note" role="status"></p>
       </form>
+    </section>
+    <section id="otpBox">
+      <h2>Mã OTP khi đăng nhập</h2>
+      <p id="otpState"></p>
+      <button id="otpStart" type="button">Tạo mã OTP</button>
+      <form id="otpForm" hidden>
+        <div id="otpScan" hidden>
+          <p>1. Quét bằng Google Authenticator, Microsoft Authenticator hoặc ứng dụng tương tự.</p>
+          <div id="otpQr"></div>
+          <p class="muted">Không quét được thì nhập khóa này: <strong id="otpSecret"></strong></p>
+          <p>2. Nhập mật khẩu và mã 6 số đang hiện trong ứng dụng.</p>
+        </div>
+        <label for="otpPassword">Mật khẩu hiện tại</label>
+        <input id="otpPassword" type="password" autocomplete="current-password" required>
+        <label for="otpCode">Mã OTP (6 số)</label>
+        <input id="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+        <button id="otpSave"></button>
+        <p class="note" role="status"></p>
+      </form>
+      <p class="muted">Mất điện thoại: thêm <strong>RESET_OTP: "1"</strong> vào environment trong compose rồi deploy lại.</p>
     </section>
     <section>
       <details id="synology">

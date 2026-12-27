@@ -25,6 +25,7 @@ services:
       # Tên interface; đổi thì tunnel đang chạy được đổi theo.
       WG_NAME: "${WG_NAME:-lht}"
       RESET_PASSWORD: "${RESET_PASSWORD:-}" # quên mật khẩu: đặt 1 rồi deploy, lấy mã trong log; lần sau đổi số khác
+      RESET_OTP: "${RESET_OTP:-}"           # mất điện thoại OTP: tương tự, chỉ tắt OTP
       # Các giá trị dưới chỉ dùng cho lần chạy đầu, sau đó lấy từ ./state
       # gateway:
       DOMAIN: "${DOMAIN:-}"                 # tên miền của Cloudflare Tunnel

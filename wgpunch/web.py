@@ -12,13 +12,14 @@ import threading
 import time
 import zipfile
 
-from . import files, qr
+from . import files, qr, totp
 from .peers import wireguard_conf
 from .server_common import Refused, token_hash
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SESSION_SECONDS, LINK_SECONDS = 12 * 3600, 30 * 60
 TRIES, TRY_SECONDS = 5, 15 * 60
+GUESSES = 30  # Wrong setup codes or one-time codes from all addresses together, in the same time: these are short.
 PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
          "/guide": ("guide.html", "text/html"), "/ip": ("ip.html", "text/html"), "/my-ip": ("ip.html", "text/html"), "/ip.js": ("ip.js", "text/javascript"),
          "/punch": ("phone.html", "text/html"), "/phone.js": ("phone.js", "text/javascript")}
@@ -36,7 +37,8 @@ def password_hash(password, salt=None):
 def new_setup_code(config):
     """No password yet: whoever has this code chooses it on the page. The page is open to the Internet."""
     code = "%08d" % secrets.randbelow(10 ** 8)
-    config.pop("admin_password", None)
+    for key in ("admin_password", "otp_secret", "otp_last"):
+        config.pop(key, None)
     config["setup_code"] = password_hash(code)
     return code
 
@@ -94,6 +96,7 @@ class Web:
     def __init__(self, app, peers):
         self.app, self.peers, self.lock = app, peers, threading.Lock()
         self.sessions, self.links, self.failures = {}, {}, {}
+        self.guesses, self.otp_new = {"setup_code": [], "otp": []}, ("", 0)
         self.hashing = threading.Semaphore(2)  # One check takes 16 MB.
 
     def _clean(self):
@@ -113,8 +116,30 @@ class Web:
             raise Refused(400, "Tên đăng nhập chỉ gồm chữ không dấu, số và . _ - @")
         return name
 
-    def check(self, ip, password, field="admin_password", username=None):
-        """The stored hash when the password (or the code for the first password) is right."""
+    def guess(self, kind, right):
+        """Count wrong guesses of a short code; refuse all of them after too many."""
+        with self.lock:
+            now = time.monotonic()
+            self.guesses[kind] = [t for t in self.guesses[kind] if now - t < TRY_SECONDS]
+            if len(self.guesses[kind]) >= GUESSES:
+                raise Refused(429, "Có quá nhiều lần nhập sai mã, thử lại sau 15 phút")
+            if not right:
+                self.guesses[kind].append(now)
+
+    def use_otp(self, text):
+        """Whether this one-time code is right. It cannot be used a second time."""
+        with self.peers.lock:
+            config = files.load(self.app.config_path)
+            step = totp.matching_step(config["otp_secret"], text, config.get("otp_last", 0))
+            self.guess("otp", step is not None)
+            if step is None:
+                return False
+            config["otp_last"] = step
+            files.save(self.app.config_path, config)
+            return True
+
+    def check(self, ip, password, field="admin_password", username=None, otp=None):
+        """Refuses unless the password (or the setup code), and the one-time code where it is on, are right."""
         with self.lock:
             self._clean()
             until, count = self.failures.get(ip, (0, 0))
@@ -122,36 +147,47 @@ class Web:
                 raise Refused(429, "Sai quá nhiều lần, thử lại sau 15 phút")
             # Counted before the check, so that parallel guesses do not slip through.
             self.failures[ip] = (time.monotonic() + TRY_SECONDS, count + 1)
-        stored = self.app.config().get(field)
+        config = self.app.config()
+        stored = config.get(field)
         if not stored:
             raise Refused(403, "Chưa tạo mật khẩu" if field == "admin_password" else "Mật khẩu đã được tạo, hãy đăng nhập")
         with self.hashing:
             good = isinstance(password, str) and hmac.compare_digest(password_hash(password, stored.split("$")[0]), stored)
-        if username is not None:  # Checked together, so that nobody learns which one was wrong.
-            same = isinstance(username, str) and username.strip().lower() == self.username().lower()
-            if not (good and same):
-                raise Refused(403, "Sai tên đăng nhập hoặc mật khẩu")
-        if not good:
-            raise Refused(403, "Sai mật khẩu" if field == "admin_password" else "Sai mã cài đặt")
+        if field == "setup_code":
+            self.guess("setup_code", good)
+        if username is not None:
+            good = good and isinstance(username, str) and username.strip().lower() == self.username().lower()
+        second = field == "admin_password" and bool(config.get("otp_secret"))
+        if second:
+            good = good and self.use_otp(otp)
+        if not good:  # Nobody learns which part was wrong.
+            what = "Sai mã cài đặt" if field == "setup_code" else "Sai tên đăng nhập, mật khẩu" if username is not None and second else \
+                "Sai tên đăng nhập hoặc mật khẩu" if username is not None else "Sai mật khẩu"
+            raise Refused(403, what + (" hoặc mã OTP" if second else ""))
         with self.lock:
             self.failures.pop(ip, None)
-        return stored
 
-    def new_session(self, stored):
+    def stamp(self):
+        """Changes with the password and with the second step, which ends every session."""
+        config = self.app.config()
+        return config.get("admin_password"), config.get("otp_secret")
+
+    def new_session(self):
         session = secrets.token_urlsafe(32)
         with self.lock:
-            self.sessions[token_hash(session)] = (time.monotonic() + SESSION_SECONDS, stored)
+            self.sessions[token_hash(session)] = (time.monotonic() + SESSION_SECONDS, self.stamp())
         return session
 
-    def login(self, ip, username, password):
-        return self.new_session(self.check(ip, password, username=username))
+    def login(self, ip, username, password, otp=None):
+        self.check(ip, password, username=username, otp=otp)
+        return self.new_session()
 
-    def change_password(self, ip, username, old, new, field="admin_password"):
+    def change_password(self, ip, username, old, new, field="admin_password", otp=None):
         """Name and password. Every session ends; the caller gets a new one. The first time `old` is the code."""
         username = self.clean_username(username)
         if not isinstance(new, str) or not 10 <= len(new) <= 200:
             raise Refused(400, "Mật khẩu mới phải từ 10 ký tự")
-        self.check(ip, old, field)
+        self.check(ip, old, field, otp=otp)
         with self.hashing:
             stored = password_hash(new)
         with self.peers.lock:
@@ -159,7 +195,41 @@ class Web:
             config.update(admin_user=username, admin_password=stored)
             config.pop("setup_code", None)
             files.save(self.app.config_path, config)
-        return self.new_session(stored)
+        return self.new_session()
+
+    def otp_start(self):
+        """A secret to scan. It counts only after a code made with it was entered."""
+        if self.app.config().get("otp_secret"):
+            raise Refused(409, "OTP đang bật. Tắt trước rồi mới tạo mã mới được")
+        secret = totp.new_secret()
+        self.otp_new = secret, time.monotonic() + 600
+        text = totp.uri(secret, self.username(), self.app.config()["url"].split("://")[1])
+        return {"qr": self.draw(text), "secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4))}
+
+    def otp_on(self, ip, password, code):
+        secret, until = self.otp_new
+        if not secret or time.monotonic() > until or self.app.config().get("otp_secret"):
+            raise Refused(409, "Mã QR đã hết hạn, hãy tạo lại")
+        self.check(ip, password)
+        step = totp.matching_step(secret, code)
+        self.guess("otp", step is not None)
+        if step is None:
+            raise Refused(403, "Sai mã OTP. Kiểm tra giờ trên điện thoại rồi nhập mã mới nhất")
+        with self.peers.lock:
+            config = files.load(self.app.config_path)
+            config.update(otp_secret=secret, otp_last=step)
+            files.save(self.app.config_path, config)
+        self.otp_new = "", 0
+        return self.new_session()
+
+    def otp_off(self, ip, password, code):
+        self.check(ip, password, otp=code)
+        with self.peers.lock:
+            config = files.load(self.app.config_path)
+            config.pop("otp_secret", None)
+            config.pop("otp_last", None)
+            files.save(self.app.config_path, config)
+        return self.new_session()
 
     def signed_in(self, cookie):
         try:
@@ -173,8 +243,7 @@ class Web:
         with self.lock:
             self._clean()
             entry = self.sessions.get(key)
-        # A new password ends every session.
-        if entry is None or entry[1] != self.app.config().get("admin_password"):
+        if entry is None or not self.app.config().get("admin_password") or entry[1] != self.stamp():
             raise Refused(401, "Hãy đăng nhập")
         return key
 
@@ -321,7 +390,9 @@ class Web:
                 client.update(internet=own["internet"], dns=own["dns"])
                 client["punch"] = None if client["agent"] or client["missing"] else self.punch_link(client["address"])
                 client["code"] = self.peers.punch_code(client["name"]) if client["punch"] else None
-            return {"interface": config["interface"], "endpoint": config["endpoint"], "username": self.username(), "now": int(time.time()), "clients": clients}
+            return {"interface": config["interface"], "endpoint": config["endpoint"], "username": self.username(), "otp": bool(config.get("otp_secret")), "now": int(time.time()), "clients": clients}
+        if path == "/api/otp-new":
+            return self.otp_start()
         if path == "/api/link":
             return self.new_link(data.get("name"), data.get("mode", "client"), data.get("domain"))
         if path == "/api/phone":

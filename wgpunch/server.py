@@ -61,8 +61,8 @@ def visitor(remote, header, trusted):
 
 
 def limit_key(ip):
-    """One home or phone has a whole /64 of IPv6 addresses."""
-    return str(ip) if ip.version == 4 else str(ipaddress.ip_network((ip, 64), strict=False))
+    """One customer may have 65536 networks of IPv6 (a /48), so they count as one."""
+    return str(ip) if ip.version == 4 else str(ipaddress.ip_network((ip, 48), strict=False))
 
 
 def public_ipv4(ip, claimed=None):
@@ -140,8 +140,9 @@ def make_handler(app):
                 self.send_header("Set-Cookie", (cookie if cookie.startswith("__Host-") else "__Host-wgpunch=" + cookie) + "; Path=/; Secure; HttpOnly; SameSite=Strict")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            if status >= 400:  # The body may be unread, so the connection cannot be reused.
-                self.send_header("Connection", "close")
+            # Always: cloudflared shares its connections between visitors, and bytes that this request left
+            # unread would be taken for the next request, with an address of the sender's choice.
+            self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
@@ -189,6 +190,10 @@ def make_handler(app):
                 self.reply(500, {"error": "internal error"})
 
         def do_GET(self):
+            length = self.headers.get("Content-Length", "")
+            if length.isdigit():  # Not used, only read, so that the answer is not lost.
+                self.rfile.read(min(int(length), 64 * MAX_BODY))
+
             def work():
                 path = route(self.path)
                 if path == "/healthz":
@@ -250,7 +255,7 @@ def make_handler(app):
             data = self.body()
             if path == "/api/login":
                 try:
-                    session = app.web.login(ip, data.get("username", ""), data.get("password"))
+                    session = app.web.login(ip, data.get("username", ""), data.get("password"), data.get("otp"))
                 except Refused as exc:
                     log.warning("Đăng nhập thất bại từ %s: %s", ip, exc)
                     raise
@@ -258,7 +263,8 @@ def make_handler(app):
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
             if path == "/api/first":
                 config = app.config()  # A name that the owner chose is not told to visitors.
-                return {"first": not config.get("admin_password"), "username": "" if config.get("admin_user") else app.web.username()}
+                return {"first": not config.get("admin_password"), "username": "" if config.get("admin_user") else app.web.username(),
+                        "otp": bool(config.get("otp_secret"))}
             if path == "/api/create-password":
                 session = app.web.change_password(ip, data.get("username"), data.get("code"), data.get("password"), "setup_code")
                 log.info("Đã tạo mật khẩu quản trị, từ %s", ip)
@@ -268,8 +274,12 @@ def make_handler(app):
                 app.web.sessions.pop(key, None)
                 return {"ok": True}, "application/json", "; Max-Age=0"
             if path == "/api/password":
-                session = app.web.change_password(ip, data.get("username"), data.get("old"), data.get("new"))
+                session = app.web.change_password(ip, data.get("username"), data.get("old"), data.get("new"), otp=data.get("otp"))
                 log.info("Đã đổi mật khẩu trang quản trị, từ %s", ip)
+                return {"ok": True}, "application/json", session + "; Max-Age=43200"
+            if path in ("/api/otp-on", "/api/otp-off"):
+                session = (app.web.otp_on if path == "/api/otp-on" else app.web.otp_off)(ip, data.get("password"), data.get("otp"))
+                log.info("Đã %s xác thực OTP, từ %s", "bật" if path == "/api/otp-on" else "tắt", ip)
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
             answer = app.web.api(path, data)
             if path != "/api/status" and data:

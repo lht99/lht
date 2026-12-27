@@ -32,6 +32,7 @@ join natc wan 8.8.4.4/24 inet c 8.8.4.1/24
 join natg wan 1.1.1.1/24 inet g 1.1.1.254/24
 join gw eth0 10.0.0.2/24 natg lan 10.0.0.1/24
 on inet ip addr add 9.9.9.9/32 dev lo
+on inet ip addr add 169.254.169.254/32 dev lo  # Stands for the metadata service of a cloud machine.
 on cli ip route add default via 192.168.1.1; on natc ip route add default via 8.8.4.1
 on gw ip route add default via 10.0.0.1; on natg ip route add default via 1.1.1.254
 for n in natc inet natg; do on $n sysctl -qw net.ipv4.ip_forward=1; done
@@ -69,6 +70,8 @@ until_ok 60 on cli ping -c1 -W1 10.88.88.1
 on gw wg show lht endpoints | grep '8\.8\.4\.4:5182'
 on cli ping -c2 -W2 9.9.9.9 >/dev/null
 on cli ping -c1 -W2 192.168.1.1 >/dev/null
+on gw ping -c1 -W2 169.254.169.254 >/dev/null
+if on cli ping -c1 -W2 169.254.169.254 >/dev/null; then echo "a client reaches the metadata service"; exit 1; fi
 on cli curl -4s --cacert "$W/cert" $URL/ip | tee "$W/ip"; echo
 [ "$(get ip < "$W/ip")" = 1.1.1.1 ]
 grep -q "$URL" "$W/cli.log"

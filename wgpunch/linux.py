@@ -47,6 +47,8 @@ def gateway_rules(interface, network, card, udp):
             ("filter", "FORWARD", "-I", "-i %s -o %s -j ACCEPT" % (interface, card)),
             ("filter", "FORWARD", "-I", "-i %s -o %s -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT" % (card, interface)),
             ("filter", "FORWARD", "-I", "-i %s -o %s -j ACCEPT" % (interface, interface)),
+            # The metadata service of a cloud machine gives its credentials to whoever asks from inside.
+            ("mangle", "PREROUTING", "-A", "-i %s -d 169.254.0.0/16 -j DROP" % interface),
             ("mangle", "FORWARD", "-A", "-o %s %s" % (interface, clamp)),
             ("mangle", "FORWARD", "-A", "-i %s %s" % (interface, clamp))]
 

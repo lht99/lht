@@ -1,17 +1,20 @@
+import base64
 import http.client
 import io
 import json
 import os
 import re
+import socket
 import tarfile
 import tempfile
 import threading
 import time
 import unittest
 import zipfile
+from unittest import mock
 
 from tests.test_punch import KEY, SERVER_KEY, FakeWg, puncher
-from wgpunch import files
+from wgpunch import files, totp
 from wgpunch.peers import without_peer
 from wgpunch.server import HttpServer, PunchServer, make_handler, token_hash
 from wgpunch.web import new_setup_code, password_hash
@@ -127,7 +130,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post("/api/login", {"password": "a longer one"})[0], 403)
         self.assertEqual(self.post("/api/login", {"username": "boss", "password": "a longer one"})[0], 200)
         self.assertEqual(self.post("/api/status")[1]["username"], "Boss")
-        self.assertEqual(self.post("/api/first")[1], {"first": False, "username": ""})
+        self.assertEqual(self.post("/api/first")[1], {"first": False, "username": "", "otp": False})
         for bad in ("", "a b", None, "x" * 65):
             self.assertEqual(self.post("/api/password", dict(new, username=bad, old="a longer one"))[0], 400)
         self.assertIn("laptop", files.load(self.path)["clients"])
@@ -231,12 +234,12 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.raw("GET", "/punch/-/i/%s/LHT-Windows-client.zip" % code)[0].status, 404)
 
     def test_first_password_needs_the_code(self):
-        self.assertEqual(self.post("/api/first"), (200, {"first": False, "username": "admin"}))
+        self.assertEqual(self.post("/api/first"), (200, {"first": False, "username": "admin", "otp": False}))
         self.assertEqual(self.post("/api/create-password", {"username": "me@home", "code": "12345678", "password": "long enough"})[0], 403)
         config = files.load(self.path)
         code = new_setup_code(config)
         files.save(self.path, config)
-        self.assertEqual(self.post("/api/first"), (200, {"first": True, "username": "admin"}))
+        self.assertEqual(self.post("/api/first"), (200, {"first": True, "username": "admin", "otp": False}))
         self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"})[0], 403)
         self.assertEqual(self.post("/api/create-password", {"username": "me@home", "code": "x", "password": "long enough"})[0], 403)
         response, _ = self.raw("POST", "/api/create-password", {"username": "me@home", "code": code, "password": "long enough"})
@@ -355,6 +358,69 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post("/phone", {"name": "laptop", "ip": "9.9.9.9"})[1]["ip"], "8.8.4.4")
         self.assertEqual([self.post("/phone", {"name": "laptop"}, ip="1.0.0.2")[0] for _ in range(41)][-2:], [200, 429])
 
+    def test_leftover_bytes_are_never_a_second_request(self):
+        inner = "GET /ip HTTP/1.1\r\nHost: x\r\nCF-Connecting-IP: 9.9.9.9\r\n\r\n"
+        for first in ("GET /healthz HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % len(inner),
+                      "GET /healthz HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n", "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n",
+                      "POST /punch HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
+                sock.sendall((first + inner).encode())
+                data = b""
+                try:
+                    while True:
+                        part = sock.recv(65536)
+                        if not part:
+                            break
+                        data += part
+                except ConnectionError:
+                    pass
+            self.assertEqual(data.count(b"HTTP/1.1 "), 1, first)
+            self.assertNotIn(b"9.9.9.9", data)
+
+    def otp(self, ahead=0):
+        return totp.code(files.load(self.path)["otp_secret"], int(time.time()) // totp.STEP + ahead)
+
+    def test_one_time_codes(self):
+        self.assertEqual(totp.code(base64.b32encode(b"12345678901234567890").decode(), 59 // 30), "287082")  # RFC 6238
+        self.assertEqual(self.post("/api/otp-new")[0], 401)
+        self.login()
+        other = self.cookie
+        self.login()
+        shown = self.post("/api/otp-new")[1]
+        self.assertTrue(shown["qr"].startswith("<svg"))
+        secret, step = shown["secret"].replace(" ", ""), int(time.time()) // totp.STEP
+        self.assertEqual(self.post("/api/otp-on", {"password": "right", "otp": "000"})[0], 403)
+        self.assertEqual(self.post("/api/otp-on", {"password": "wrong", "otp": totp.code(secret, step)})[0], 403)
+        self.assertNotIn("otp_secret", files.load(self.path))
+        response, _ = self.raw("POST", "/api/otp-on", {"password": "right", "otp": totp.code(secret, step - 1)})
+        self.assertEqual(response.status, 200)
+        self.cookie = other
+        self.assertEqual(self.post("/api/status")[0], 401)  # Older sessions had no second step.
+        self.cookie = response.headers["Set-Cookie"].split(";")[0]
+        self.assertTrue(self.post("/api/status")[1]["otp"])
+        self.assertEqual(self.post("/api/otp-new")[0], 409)
+        self.assertTrue(self.post("/api/first")[1]["otp"])
+        sign_in = {"username": "admin", "password": "right"}
+        for bad in ({}, {"otp": ""}, {"otp": "123"}, {"otp": 5}, {"otp": totp.code(secret, step - 1)}):  # The last one was used.
+            self.assertEqual(self.post("/api/login", dict(sign_in, **bad), ip="1.0.0.%d" % len(str(bad)))[0], 403, bad)
+        code = self.otp()
+        self.assertEqual(self.post("/api/login", dict(sign_in, password="no", otp=code), ip="1.0.1.1")[0], 403)
+        self.assertEqual(self.post("/api/login", dict(sign_in, otp=" %s %s " % (code[:3], code[3:])), ip="1.0.1.1")[0], 200)
+        self.assertEqual(self.post("/api/login", dict(sign_in, otp=code), ip="1.0.1.2")[0], 403)  # Once only.
+        self.assertEqual(self.post("/api/password", {"username": "admin", "old": "right", "new": "a longer one"}, ip="1.0.1.3")[0], 403)
+        self.assertEqual(self.post("/api/otp-off", {"password": "right", "otp": "1"}, ip="1.0.1.3")[0], 403)
+        self.assertEqual(self.post("/api/otp-off", {"password": "right", "otp": self.otp(1)}, ip="1.0.1.3")[0], 200)
+        self.assertEqual(self.post("/api/login", sign_in, ip="1.0.1.4")[0], 200)
+        self.assertNotIn("otp_secret", files.load(self.path))
+
+    def test_codes_cannot_be_guessed_from_many_addresses(self):
+        config = files.load(self.path)
+        config["otp_secret"] = totp.new_secret()
+        files.save(self.path, config)
+        with mock.patch("wgpunch.web.GUESSES", 6):
+            answers = [self.post("/api/login", {"username": "admin", "password": "right", "otp": "x"}, ip="1.0.%d.1" % n)[0] for n in range(8)]
+        self.assertEqual(answers, [403] * 6 + [429] * 2)
+
     def test_punch_code_changes(self):
         self.login()
         state = self.post("/api/status")[1]["clients"][0]
@@ -396,9 +462,9 @@ class WebTest(unittest.TestCase):
         for path in ("/", "/punch/laptop?x=1", "/punch/-/phone.js"):
             self.assertEqual(self.raw("GET", path, ip=v6)[0].status, 200)
         for end in range(5):
-            self.assertEqual(self.post("/api/login", {"username": "admin", "password": "no"}, ip="2606:4700::%d" % end)[0], 403)
-        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"}, ip=v6)[0], 429)  # The same /64.
-        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"}, ip="2606:4700:0:1::1")[0], 200)
+            self.assertEqual(self.post("/api/login", {"username": "admin", "password": "no"}, ip="2606:4700:0:%d::1" % end)[0], 403)
+        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"}, ip=v6)[0], 429)  # The same /48.
+        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"}, ip="2606:4701::1")[0], 200)
 
     def test_without_peer_keeps_the_rest(self):
         extra = CONF + "\n# other\n[Peer]\nPublicKey = %s\nAllowedIPs = 10.88.88.9/32\n" % NEW

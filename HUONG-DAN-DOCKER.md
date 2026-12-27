@@ -68,6 +68,7 @@ Client cài từ bản trước 1.0.0 dùng đường dẫn cũ, phải cập nh
 - **Quên tên đăng nhập hoặc mật khẩu:** thêm `RESET_PASSWORD: "1"` vào `environment`, deploy lại, rồi lấy mã trong log để tạo lại tài khoản.
   Mỗi giá trị chỉ có tác dụng một lần, nên để lại trong compose cũng được; lần sau đổi thành `"2"`. Hoặc chạy lệnh:
   `sudo docker exec lht python -m wgpunch password --reset`. Client không bị ảnh hưởng.
+- **Mất điện thoại OTP:** thêm `RESET_OTP: "1"` rồi deploy lại, hoặc `sudo docker exec lht python -m wgpunch otp --reset`. Mật khẩu giữ nguyên.
 - **Gỡ gateway:** xóa stack, `sudo ip link del lht`, rồi xóa `/opt/lht`. Rule tường lửa còn lại mất khi khởi động lại máy.
 
 ## Phát hành (cho người giữ mã nguồn)

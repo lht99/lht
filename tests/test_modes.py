@@ -67,7 +67,7 @@ class LinuxTest(unittest.TestCase):
     def test_gateway_rules_are_complete_and_added_once(self):
         machine = self.machine()
         rules = linux.gateway_rules("wg88", "10.88.88.0/24", linux.outside(), 51888)
-        self.assertEqual(linux.ensure(rules), (7, []))
+        self.assertEqual(linux.ensure(rules), (8, []))
         self.assertEqual(linux.ensure(rules), (0, []))
         for rule in (("nat", "POSTROUTING", "-s 10.88.88.0/24 -o ens3 -j MASQUERADE"), ("filter", "FORWARD", "-i wg88 -o ens3 -j ACCEPT"),
                      ("filter", "INPUT", "-p udp --dport 51888 -j ACCEPT")):
@@ -77,7 +77,7 @@ class LinuxTest(unittest.TestCase):
 
     def test_old_kernel_of_a_nas(self):
         machine = self.machine(legacy=True, conntrack=False)
-        self.assertEqual(linux.ensure(linux.gateway_rules("wg88", "10.88.88.0/24", "eth0", 1)), (7, []))
+        self.assertEqual(linux.ensure(linux.gateway_rules("wg88", "10.88.88.0/24", "eth0", 1)), (8, []))
         self.assertTrue(any("-m state --state RELATED,ESTABLISHED" in r[2] for r in machine.rules))
 
     def test_client_sends_everything_through_the_gateway_and_cleans_up(self):
@@ -162,6 +162,13 @@ class LinuxTest(unittest.TestCase):
             count = shown.call_count
             start.run_gateway()
             self.assertEqual(shown.call_count, count)
+            files.save(folder + "/server.json", dict(config, otp_secret="S", otp_last=1))
+            for value, left in (("1", False), ("1", True), ("2", False)):
+                with mock.patch.dict(os.environ, {"RESET_OTP": value}):
+                    start.run_gateway()
+                config = files.load(folder + "/server.json")
+                self.assertEqual(("otp_secret" in config, config["admin_password"]), (left, "x"))
+                files.save(folder + "/server.json", dict(config, otp_secret="S"))
             for value, again in (("1", True), ("1", False), ("2", True)):
                 with mock.patch.dict(os.environ, {"RESET_PASSWORD": value}):
                     start.run_gateway()
