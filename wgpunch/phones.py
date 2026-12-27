@@ -1,9 +1,11 @@
 """Punch for phones, which have no agent: opening /punch/<name> calls that client at the visitor's IP.
 
-The address holds no secret, so a client that is being heard is never touched: a stranger who opens
-the page only makes the server send a few handshakes, which nobody without the key can answer.
+A browser on IPv6 names its own IPv4 address, so the visitor has to be known: the code of the client is
+entered once and kept in a cookie. A client that is being heard is never touched.
 """
+import hmac
 import logging
+import re
 import threading
 import time
 
@@ -16,6 +18,7 @@ QUIET_SECONDS = 30     # Clients send a keepalive every 25 seconds.
 SESSION_SECONDS = 180
 EGRESS_SECONDS = 1800
 ATTEMPTS = 45          # 90 seconds, enough to go to the WireGuard app; browsers stop pages meanwhile.
+WRONG_CODES, WRONG_SECONDS = 10, 15 * 60
 WINDOW, PER_VISITOR, CLAIMED = 60, 40, 600
 
 
@@ -24,6 +27,7 @@ class Phones:
         self.app, self.lock = app, threading.Lock()
         self.heard = {}  # public key -> (bytes received, when that number last changed)
         self.calls, self.started = {}, 0
+        self.wrong = {}  # visitor -> (until, number of wrong codes)
         self.egress = ""  # The IP that visitors through the VPN have; not always that of the endpoint.
 
     def limit(self, visitor, claimed):
@@ -87,10 +91,38 @@ class Phones:
         """Whether a visitor with this IP comes out of this gateway, so through the VPN."""
         return ip in (self.app.config()["endpoint"].rpartition(":")[0], self.egress)
 
-    def call(self, who, ip):
-        name, client, state = self.find(who)
+    def known(self, name, cookies):
+        """Whether this browser has entered the code of this client."""
+        found = re.search(r"(?:^|;\s*)__Host-punch-%s=([a-z0-9]+)(?:;|$)" % re.escape(name), cookies or "")
+        return bool(found) and hmac.compare_digest(found.group(1), self.app.peers.punch_code(name))
+
+    def admit(self, who, visitor, code, cookies, admin):
+        """The name of the client, for a browser that may have it called."""
+        name, client, _ = self.find(who)
         if client.get("agent"):
             raise Refused(409, "Máy %s tự punch, không cần trang này." % name)
+        if admin or self.known(name, cookies):
+            return name
+        if not code:
+            raise Refused(401, "Nhập mã punch của máy %s. Chỉ cần nhập một lần." % name)
+        with self.lock:
+            now = time.monotonic()
+            self.wrong = {k: v for k, v in self.wrong.items() if v[0] > now}
+            count = self.wrong.get(visitor, (0, 0))[1]
+            if count >= WRONG_CODES:
+                raise Refused(429, "Sai mã quá nhiều lần, thử lại sau 15 phút")
+            self.wrong[visitor] = now + WRONG_SECONDS, count + 1
+        if not isinstance(code, str) or not hmac.compare_digest(code.strip().lower().encode(), self.app.peers.punch_code(name).encode()):
+            raise Refused(401, "Sai mã punch của máy %s." % name)
+        with self.lock:
+            self.wrong.pop(visitor, None)
+        return name
+
+    def cookie(self, name):
+        return "__Host-punch-%s=%s; Max-Age=34560000" % (name, self.app.peers.punch_code(name))  # 400 days, the longest that browsers keep.
+
+    def call(self, who, ip):
+        name, client, state = self.find(who)
         key = client["public_key"]
         self.sample()
         if state["missing"]:

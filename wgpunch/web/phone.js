@@ -2,15 +2,19 @@
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const name = location.pathname.split("/")[2] || "";
+// The code of the first link comes after "#": it is not sent when the page is loaded, and is taken out of the address.
+let code = /^#[a-z0-9]{8}$/.test(location.hash) ? location.hash.slice(1) : "";
+if (code) history.replaceState(null, "", location.pathname);
 let running = false, connected = false, ip;
 
 async function call() {
   let res, body;
   try {
-    res = await fetch("/punch/-/phone", { method: "POST", body: JSON.stringify(ip ? { name, ip } : { name }) });
+    res = await fetch("/punch/-/phone", { method: "POST", body: JSON.stringify({ name, ...(ip && { ip }), ...(code && { code }) }) });
     body = await res.json();
   } catch { throw new Error("Không nối được tới server. Kiểm tra mạng rồi thử lại."); }
   if (res.ok) return body;
+  if (res.status === 401) throw Object.assign(new Error(body.error), { code: true });
   if (ip || !body.error?.includes("IPv6")) throw new Error(body.error || "Lỗi HTTP " + res.status);
   // Mobile networks reach Cloudflare over IPv6, but WireGuard needs the IPv4 address.
   try { ip = (await (await fetch("https://api.ipify.org")).text()).trim(); }
@@ -22,7 +26,7 @@ async function run() {
   if (running) return;
   let alive = 0;
   running = true; connected = false; ip = undefined;  // The network may have changed.
-  $("go").hidden = true; $("detail").textContent = "";
+  $("go").hidden = true; $("ask").hidden = true; $("detail").textContent = "";
   $("state").className = "status"; $("state").textContent = "Đang punch…";
   try {
     for (let i = 0; i < 30 && !connected; i++) {
@@ -36,13 +40,19 @@ async function run() {
     }
     $("state").className = "status " + (connected ? "on" : "error");
     $("state").textContent = connected ? "Đã kết nối" : "Chưa kết nối được. Bấm Thử lại rồi bật WireGuard, hoặc đổi sang Wi-Fi.";
-  } catch (e) { $("state").className = "status error"; $("state").textContent = e.message; }
-  $("go").hidden = false; running = false;
+    $("go").hidden = false;
+  } catch (e) {
+    $("state").className = e.code && !code ? "" : "status error"; $("state").textContent = e.message;
+    $("ask").hidden = !e.code; $("go").hidden = Boolean(e.code);
+    if (e.code) { code = ""; $("code").value = ""; $("code").focus(); }
+  }
+  running = false;
 }
 
 $("go").onclick = run;
+$("ask").onsubmit = (event) => { event.preventDefault(); code = $("code").value.trim().toLowerCase(); run(); };
 // Back from the WireGuard app, or on another network.
-document.addEventListener("visibilitychange", () => { if (name && !document.hidden) run(); });
+document.addEventListener("visibilitychange", () => { if (name && !document.hidden && $("ask").hidden) run(); });
 
 async function choose() {
   $("choose").hidden = false;

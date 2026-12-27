@@ -161,6 +161,12 @@ class Web:
             files.save(self.app.config_path, config)
         return self.new_session(stored)
 
+    def signed_in(self, cookie):
+        try:
+            return bool(self.session(cookie))
+        except Refused:
+            return False
+
     def session(self, cookie):
         found = re.search(r"(?:^|;\s*)__Host-wgpunch=([A-Za-z0-9_-]+)", cookie or "")
         key = token_hash(found.group(1)) if found else ""
@@ -246,7 +252,7 @@ class Web:
         client = (self.peers.replace_key if again else self.peers.add)(name, public)
         settings = self.settings(name)
         conf = wireguard_conf(client, private, settings["internet"], settings["dns"])
-        return {"name": name, "conf": conf, "qr": self.draw(conf), "link": self.punch_link(client["address"])}
+        return {"name": name, "conf": conf, "qr": self.draw(conf), "link": "%s#%s" % (self.punch_link(client["address"]), self.peers.punch_code(name))}
 
     def punch_link(self, address):
         return "%s/punch/%s" % (self.app.config()["url"], address.split(",")[0].split("/")[0].rpartition(".")[2])
@@ -314,6 +320,7 @@ class Web:
                 own = self.settings(client["name"])
                 client.update(internet=own["internet"], dns=own["dns"])
                 client["punch"] = None if client["agent"] or client["missing"] else self.punch_link(client["address"])
+                client["code"] = self.peers.punch_code(client["name"]) if client["punch"] else None
             return {"interface": config["interface"], "endpoint": config["endpoint"], "username": self.username(), "now": int(time.time()), "clients": clients}
         if path == "/api/link":
             return self.new_link(data.get("name"), data.get("mode", "client"), data.get("domain"))
@@ -321,6 +328,9 @@ class Web:
             return self.phone(data.get("name"))
         if path == "/api/client":
             return self.save_client(data.get("name"), data.get("internet"), data.get("dns"))
+        if path == "/api/new-code":
+            self.peers.lookup(data.get("name"))
+            return {"code": self.peers.punch_code(data["name"], new=True)}
         if path == "/api/new-qr":
             return self.phone(data.get("name"), again=True)
         if path == "/api/firewall":

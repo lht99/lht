@@ -19,6 +19,11 @@
   <section id="run" hidden>
     <p id="state" class="status" role="status"></p>
     <p id="detail" class="muted"></p>
+    <form id="ask" hidden>
+      <label for="code">Mã punch (8 ký tự)</label>
+      <input id="code" minlength="8" maxlength="8" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+      <button class="big">Tiếp tục</button>
+    </form>
     <button id="go" class="big">Thử lại</button>
   </section>
   <section id="choose" hidden>
@@ -45,7 +50,7 @@
       <li>Cài ứng dụng <strong>WireGuard</strong> từ App Store hoặc Google Play.</li>
       <li>Người quản trị mở <a href="/#add">Thêm máy</a> trên máy khác, chọn Điện thoại, nhập tên, bấm Tạo.</li>
       <li>Trong ứng dụng WireGuard bấm <strong>+</strong> → <strong>Scan from QR code</strong>, quét mã.</li>
-      <li>Mở link punch hiện dưới mã QR, ví dụ <strong>/punch/3</strong>, để tới trang này.</li>
+      <li>Mở link punch hiện dưới mã QR. Link có sẵn mã, trình duyệt nhớ mã nên sau này chỉ cần mở <strong>/punch/3</strong>.</li>
       <li>Lưu trang vào màn hình chính. iPhone: nút Chia sẻ → Thêm vào MH chính. Android: menu ⋮ → Thêm vào màn hình chính.</li>
     </ol>
   </section>
@@ -55,6 +60,7 @@
       <li><strong>Trang không tải:</strong> WireGuard đang bật mà chưa nối được. Tắt nó đi rồi mở lại trang.</li>
       <li><strong>Báo chưa kết nối:</strong> bấm Thử lại rồi bật WireGuard ngay. Vẫn không được thì đổi sang Wi-Fi, vì 4G hay đổi port.</li>
       <li><strong>Vừa mất kết nối:</strong> chờ khoảng 30 giây rồi thử lại.</li>
+      <li><strong>Hỏi mã punch:</strong> đổi trình duyệt, xóa cookie hoặc dùng tab ẩn danh thì phải nhập lại. Người quản trị xem mã bằng cách bấm vào tên máy.</li>
       <li><strong>Không có máy này:</strong> sai tên hoặc số ở cuối địa chỉ. Hỏi người quản trị.</li>
       <li><strong>Không lấy được IPv4:</strong> tắt chặn quảng cáo hoặc iCloud Private Relay.</li>
       <li><strong>Mất mã QR hoặc đổi điện thoại:</strong> nhờ người quản trị bấm Cấp QR mới. Mã cũ sẽ hết hiệu lực.</li>

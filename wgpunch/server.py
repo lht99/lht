@@ -137,7 +137,7 @@ def make_handler(app):
             for name, value in SECURITY.items():
                 self.send_header(name, value)
             if cookie is not None:
-                self.send_header("Set-Cookie", "__Host-wgpunch=" + cookie + "; Path=/; Secure; HttpOnly; SameSite=Strict")
+                self.send_header("Set-Cookie", (cookie if cookie.startswith("__Host-") else "__Host-wgpunch=" + cookie) + "; Path=/; Secure; HttpOnly; SameSite=Strict")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             if status >= 400:  # The body may be unread, so the connection cannot be reused.
@@ -224,9 +224,16 @@ def make_handler(app):
                         raise Refused(403, "Yêu cầu không đến từ trang này")
                     source, ip = self.visitor(), self.ip(data.get("ip"))
                     app.phones.limit(limit_key(source), source.version == 6)
-                    if path == "/where":
-                        return dict(app.phones.where(data.get("name"), ip), ipv6=source.version == 6)
-                    return app.phones.call(data.get("name"), ip)
+                    cookies = self.headers.get("Cookie")
+                    admin = app.web.signed_in(cookies)
+                    if path == "/where":  # The state of a named client only for a browser that has its code.
+                        try:
+                            name = app.phones.admit(data.get("name"), "", None, cookies, admin)
+                        except Refused:
+                            name = None
+                        return dict(app.phones.where(name, ip), ipv6=source.version == 6)
+                    name = app.phones.admit(data.get("name"), limit_key(source), data.get("code"), cookies, admin)
+                    return app.phones.call(name, ip), "application/json", app.phones.cookie(name)
                 if path not in ("/punch", "/config"):
                     raise Refused(404, "not found")
                 name, key = app.authenticate(self.headers.get("Authorization"))

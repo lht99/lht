@@ -181,7 +181,7 @@ class WebTest(unittest.TestCase):
         self.assertIn("AllowedIPs = 0.0.0.0/0, ::/0\n", data["conf"])
         self.assertTrue(data["qr"].startswith("<svg"))
         self.assertNotIn("PRIVATE", self.text())
-        self.assertEqual(data["link"], URL + "/punch/3")
+        self.assertRegex(data["link"], "^%s/punch/3#[a-z0-9]{8}$" % re.escape(URL))
 
     def test_new_qr_keeps_address_and_cuts_the_old_key(self):
         self.login()
@@ -300,9 +300,29 @@ class WebTest(unittest.TestCase):
             self.assertEqual(phones.find(who)[0], "laptop")
         self.assertEqual(self.raw("GET", "/punch/laptop")[0].status, 200)
         self.assertEqual(self.post("/phone", {"name": "laptop"}, origin="https://evil.example")[0], 403)
-        for name, status in (("nobody", 404), (None, 404), (["laptop"], 404), ("pc", 409), ("3", 409), ("9", 404), ("", 404)):
+        for name, status in (("nobody", 404), (None, 404), (["laptop"], 404), ("pc", 409), ("3", 409), ("9", 404), ("", 404), ("laptop", 401)):
             self.assertEqual(self.post("/phone", {"name": name})[0], status)
+        code = files.load(self.path)["clients"]["laptop"]["punch_code"] if "punch_code" in files.load(self.path)["clients"]["laptop"] else None
+        self.assertIsNone(code)  # Made when it is first needed.
+        self.assertEqual(self.post("/phone", {"name": "laptop", "code": "aaaaaaaa"})[0], 401)
+        code = files.load(self.path)["clients"]["laptop"]["punch_code"]
+        self.assertRegex(code, "^[a-z0-9]{8}$")
+        self.cookie = "__Host-punch-laptop=aaaaaaaa"
+        self.assertEqual(self.post("/phone", {"name": "laptop"})[0], 401)
+        self.assertEqual(self.post("/where", {"name": "laptop"})[1]["name"], "")
+        self.cookie = None
+        for _ in range(9):
+            self.assertEqual(self.post("/phone", {"name": "laptop", "code": "bad"}, ip="1.0.0.3")[0], 401)
+        self.assertEqual(self.post("/phone", {"name": "laptop", "code": ["x"]}, ip="1.0.0.3")[0], 401)
+        self.assertEqual(self.post("/phone", {"name": "laptop", "code": code}, ip="1.0.0.3")[0], 429)
         self.assertEqual(self.wg.endpoints, [])
+        self.wg.after = 1  # Ends this first worker at once.
+        response, _ = self.raw("POST", "/phone", {"name": "laptop", "code": code.upper()}, ip="1.0.0.4")
+        self.assertEqual(response.status, 200)
+        self.assertRegex(response.headers["Set-Cookie"], "^__Host-punch-laptop=%s; Max-Age=34560000; Path=/; Secure; HttpOnly; SameSite=Strict$" % code)
+        time.sleep(0.2)
+        self.wg.after, self.wg.endpoints[:] = None, []
+        self.cookie = "x=y; " + response.headers["Set-Cookie"].split(";")[0]
         self.assertEqual(self.post("/phone", {"name": "Laptop"}), (200, {"name": "laptop", "ip": "8.8.4.4", "alive": False, "connected": False}))
         deadline = time.time() + 3
         while not self.wg.endpoints and time.time() < deadline:
@@ -333,6 +353,20 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post("/phone", {"name": "laptop", "ip": "9.9.9.9"}, ip=v6)[1]["ip"], "9.9.9.9")
         self.assertEqual(self.post("/phone", {"name": "laptop", "ip": "9.9.9.9"})[1]["ip"], "8.8.4.4")
         self.assertEqual([self.post("/phone", {"name": "laptop"}, ip="1.0.0.2")[0] for _ in range(41)][-2:], [200, 429])
+
+    def test_punch_code_changes(self):
+        self.login()
+        state = self.post("/api/status")[1]["clients"][0]
+        self.assertEqual(state["punch"], URL + "/punch/2")
+        self.assertEqual(self.post("/phone", {"name": "laptop"})[0], 200)  # The signed-in admin needs no code.
+        new = self.post("/api/new-code", {"name": "laptop"})[1]["code"]
+        self.assertNotEqual(new, state["code"])
+        self.assertEqual(self.post("/api/new-code", {"name": "nobody"})[0], 404)
+        link = self.post("/api/new-qr", {"name": "laptop"})[1]["link"]
+        self.assertRegex(link, "^%s/punch/2#[a-z0-9]{8}$" % re.escape(URL))
+        self.assertFalse(link.endswith(new))
+        self.cookie = "__Host-punch-laptop=" + new
+        self.assertEqual(self.post("/phone", {"name": "laptop"})[0], 401)
 
     def test_page_and_headers(self):
         response, page = self.raw("GET", "/")

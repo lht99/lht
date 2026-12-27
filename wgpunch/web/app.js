@@ -75,8 +75,11 @@ function details(c) {
   if (c.punch) {
     const open = el("a", "Mở trang punch", "button");
     open.href = new URL(c.punch).pathname;
-    box.append(copyable("Link punch", "Mở trên máy này trước khi bật WireGuard.", c.punch));
-    buttons.append(open, action("Cấp QR mới", "plain", async () => {
+    box.append(copyable("Link punch", `Mở một lần trên máy đó để trình duyệt nhớ mã (${c.code}). Sau này chỉ cần mở ${new URL(c.punch).pathname}.`, `${c.punch}#${c.code}`));
+    buttons.append(open, action("Đổi mã punch", "plain", async () => {
+      if (!confirm(`Đổi mã punch của ${c.name}? Các trình duyệt đã nhớ mã cũ phải nhập mã mới. VPN đang nối không bị ngắt.`)) return;
+      c.code = (await call("new-code", { name: c.name })).code; opened = { name: c.name, box: details(c) }; await refresh();
+    }), action("Cấp QR mới", "plain", async () => {
       if (!confirm(`Cấp mã QR WireGuard mới cho ${c.name}? Máy đang dùng mã cũ sẽ mất VPN và phải quét lại.`)) return;
       phoneResult(await call("new-qr", { name: c.name }));
       location.hash = "add"; $("result").scrollIntoView();
@@ -131,7 +134,7 @@ function phoneResult(r) {
   const more = el("details");
   more.append(el("summary", "Không quét được mã?"), copyable("Cấu hình WireGuard", "Lưu thành file .conf rồi nhập vào ứng dụng.", r.conf));
   $("result").replaceChildren(el("p", `Quét mã cho ${r.name} bằng ứng dụng WireGuard: bấm + → Scan from QR code. Mã chứa khóa bí mật và chỉ hiện lần này.`),
-    image("Mã QR cấu hình WireGuard", r.qr), copyable("Link punch", "Mở trên điện thoại trước mỗi lần bật WireGuard. Nên lưu vào màn hình chính.", r.link), more);
+    image("Mã QR cấu hình WireGuard", r.qr), copyable("Link punch", "Mở một lần trên điện thoại để trình duyệt nhớ mã, rồi lưu vào màn hình chính. Mở trang này trước mỗi lần bật WireGuard.", r.link), more);
 }
 
 async function loadSettings() {

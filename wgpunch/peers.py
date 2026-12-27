@@ -60,6 +60,24 @@ class Peers:
         with open(self.conf_path(), encoding="utf-8") as handle:
             return handle.read()
 
+    def lookup(self, name):
+        client = self.app.config()["clients"].get(name) if isinstance(name, str) else None
+        if client is None:
+            raise Refused(404, "Không có client này")
+        return client
+
+    def punch_code(self, name, new=False):
+        """What a phone enters once before the gateway calls it. Made at first use for clients of earlier versions."""
+        with self.lock:
+            code = self.app.config()["clients"][name].get("punch_code")
+            if code and not new:
+                return code
+            config = files.load(self.app.config_path)
+            code = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))  # Easy to read and type.
+            config["clients"][name]["punch_code"] = code
+            files.save(self.app.config_path, config)
+            return code
+
     def network(self):
         """The VPN range of this gateway."""
         found = re.search(r"(?m)^\s*Address\s*=\s*([0-9.]+/[0-9]+)", self.conf())
@@ -131,6 +149,7 @@ class Peers:
             address = allowed.split(",")[0].split("/")[0]
             self.save_conf(text.replace(old, key))
             client["public_key"] = key
+            client.pop("punch_code", None)  # The old device does not keep its access either.
             files.save(self.app.config_path, config)
             self.wg.run("set", self.wg.interface, "peer", old, "remove")
             self.wg.run("set", self.wg.interface, "peer", key, "allowed-ips", allowed)

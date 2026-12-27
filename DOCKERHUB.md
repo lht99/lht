@@ -54,7 +54,7 @@ Mọi kết nối của máy sẽ đi qua gateway, trừ mạng LAN. Dừng cont
 
 ## Điện thoại
 
-**Thêm máy** → Điện thoại, quét QR bằng ứng dụng WireGuard. Trước mỗi lần bật, mở `https://DOMAIN/punch/3` (số cuối của IP VPN, hoặc tên máy).
+**Thêm máy** → Điện thoại, quét QR bằng ứng dụng WireGuard. Trước mỗi lần bật, mở `https://DOMAIN/punch/3` (số cuối của IP VPN, hoặc tên máy). Lần đầu dùng link có mã trên trang quản trị, trình duyệt sẽ nhớ.
 
 ## Biến môi trường
 

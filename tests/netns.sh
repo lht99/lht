@@ -89,8 +89,12 @@ until_ok 60 restored
 pkill -TERM -f 'python3 -m wgpunch.start' -P "$CLIENT" || kill -TERM "$CLIENT"
 
 step "Phone: open the page, then switch WireGuard on"
-ask /api/phone '{"name":"phone"}' | get conf | grep -v '^DNS' > "$W/phone.conf"; chmod 600 "$W/phone.conf"
-[ "$(ask /punch/-/phone '{"name":"phone"}' | get connected)" = False ]
+ask /api/phone '{"name":"phone"}' > "$W/phone.json"; get conf < "$W/phone.json" | grep -v '^DNS' > "$W/phone.conf"; chmod 600 "$W/phone.conf"
+CODE=$(get link < "$W/phone.json" | sed 's/.*#//')
+rm "$W/jar"  # From here on a browser that is not signed in.
+if ask /punch/-/phone '{"name":"phone"}'; then echo "called without the code"; exit 1; fi
+[ "$(ask /punch/-/phone "{\"name\":\"phone\",\"code\":\"$CODE\"}" | get connected)" = False ]
+ask /punch/-/phone '{"name":"phone"}' >/dev/null  # The cookie is enough now.
 sleep 3
 on cli wg-quick up "$W/phone.conf" 2>/dev/null
 until_ok 40 on cli ping -c1 -W1 10.88.88.1
