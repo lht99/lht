@@ -155,7 +155,8 @@ $log = Join-Path $Data 'logs\agent.log'
 
 Say 'Đang khởi động…'
 $url = "http://127.0.0.1:$Port/"
-for ($i = 0; $i -lt 180; $i++) {  # A gateway first makes its tunnel.
+$until = (Get-Date).AddSeconds(120)
+while ((Get-Date) -lt $until) {  # A gateway first makes its tunnel.
     Start-Sleep -Milliseconds 500
     $check = $url + 'ready'
     if ($mode -eq 'gateway') {

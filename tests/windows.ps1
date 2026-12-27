@@ -101,6 +101,8 @@ try {
     Remove-All; Gone
 
     Step 'Gateway with the PowerShell command'
+    & "$env:ProgramFiles\WireGuard\wireguard.exe" /uninstalltunnelservice gwtest | Out-Null  # It has the same addresses as a new gateway.
+    Wait-For 'the other tunnel is gone' 30 { 'gwtest' -notin (Tunnels) }
     powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $links.gateway.windows | Tee-Object -Variable shown | Out-Host
     Check 'gateway answers' ((Invoke-RestMethod 'http://127.0.0.1:3344/healthz').ok)
     Check 'tunnel is up' ('lht' -in (Tunnels))
