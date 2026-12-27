@@ -32,7 +32,7 @@ join cli eth0 192.168.1.2/24 natc lan 192.168.1.1/24
 join natc wan 8.8.4.4/24 inet c 8.8.4.1/24
 join natg wan 1.1.1.1/24 inet g 1.1.1.254/24
 join cli2 eth0 192.168.1.2/24 natd lan 192.168.1.1/24
-join natd wan 8.8.8.8/24 inet d 8.8.8.1/24
+join natd wan 8.8.8.8/24 inet two 8.8.8.1/24
 join gw eth0 10.0.0.2/24 natg lan 10.0.0.1/24
 on inet ip addr add 9.9.9.9/32 dev lo
 on inet ip addr add 169.254.169.254/32 dev lo  # Stands for the metadata service of a cloud machine.
@@ -112,15 +112,15 @@ on inet iptables -D FORWARD -o g -j DROP; on inet iptables -D FORWARD -i g -j DR
 until_ok 60 on cli ping -c1 -W1 10.88.88.1; until_ok 60 on cli2 ping -c1 -W1 10.88.88.1
 
 step "Direct way closed: back through the gateway, and direct again when it opens"
-on inet iptables -I FORWARD -i c -o d -j DROP; on inet iptables -I FORWARD -i d -o c -j DROP
+on inet iptables -I FORWARD -i c -o two -j DROP; on inet iptables -I FORWARD -i two -o c -j DROP
 until_ok 60 relayed
-on inet iptables -D FORWARD -i c -o d -j DROP; on inet iptables -D FORWARD -i d -o c -j DROP
+on inet iptables -D FORWARD -i c -o two -j DROP; on inet iptables -D FORWARD -i two -o c -j DROP
 until_ok 90 direct; reach >/dev/null
 
 step "Only one direction closed"
-on inet iptables -I FORWARD -i c -o d -j DROP
+on inet iptables -I FORWARD -i c -o two -j DROP
 until_ok 240 relayed
-on inet iptables -D FORWARD -i c -o d -j DROP
+on inet iptables -D FORWARD -i c -o two -j DROP
 
 step "The other client starts again"
 kill -TERM $CLIENT2; until_ok 20 bash -c '! ip netns exec cli2 ip link show lht'
