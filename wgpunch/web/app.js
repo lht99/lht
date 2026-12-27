@@ -76,8 +76,40 @@ function action(text, cls, work) {
   return button;
 }
 
+function save(blob, name) {
+  const link = el("a"), url = URL.createObjectURL(blob);
+  link.href = url; link.download = name; document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+async function savePicture(img, name) {
+  await img.decode();
+  const canvas = el("canvas"), size = 1024;
+  canvas.width = canvas.height = size;
+  const paper = canvas.getContext("2d");
+  paper.imageSmoothingEnabled = false; paper.fillStyle = "#fff"; paper.fillRect(0, 0, size, size); paper.drawImage(img, 0, 0, size, size);
+  const blob = await new Promise((done) => canvas.toBlob(done, "image/png"));
+  if (!blob) throw new Error("Trình duyệt không tạo được ảnh. Hãy chụp màn hình mã QR.");
+  save(blob, name);
+}
+
+// The QR code of WireGuard with its downloads, drawn on request.
+function wireguard(r) {
+  const box = el("div"), img = image(`Mã QR WireGuard của ${r.name}`, r.qr), row = el("div", "", "buttons"), more = el("details");
+  row.append(action("Tải ảnh QR", "plain", () => savePicture(img, `wireguard-${r.name}.png`)),
+    action("Tải file .conf", "plain", () => save(new Blob([r.conf], { type: "application/octet-stream" }), `${r.name.slice(0, 15)}.conf`)));
+  more.append(el("summary", "Xem cấu hình dạng chữ"), el("pre", r.conf));
+  box.append(el("p", "Quét bằng ứng dụng WireGuard: + → Scan from QR code. Mã chứa khóa bí mật, đừng gửi cho người khác.", "muted"), img, row, more);
+  return box;
+}
+
 function details(c) {
-  const box = el("div", "", "details"), buttons = el("div", "", "buttons");
+  const box = el("div", "", "details"), buttons = el("div", "", "buttons"), code = el("div");
+  const showCode = () => call("qr", { name: c.name }).then((r) => code.replaceChildren(wireguard(r)), (e) => code.replaceChildren(el("p", e.message, "error")));
+  if (c.punch) {
+    box.append(el("h3", "Mã QR WireGuard"), code);
+    if (c.qr) showCode(); else code.append(el("p", "Máy này tạo từ bản cũ nên chưa có QR lưu sẵn. Bấm Cấp QR mới một lần; máy phải quét lại.", "muted"));
+  }
   if (c.punch) {
     const open = el("a", "Mở trang punch", "button");
     open.href = new URL(c.punch).pathname;
@@ -86,9 +118,9 @@ function details(c) {
       if (!confirm(`Đổi mã punch của ${c.name}? Các trình duyệt đã nhớ mã cũ phải nhập mã mới. VPN đang nối không bị ngắt.`)) return;
       c.code = (await call("new-code", { name: c.name })).code; opened = { name: c.name, box: details(c) }; await refresh();
     }), action("Cấp QR mới", "plain", async () => {
-      if (!confirm(`Cấp mã QR WireGuard mới cho ${c.name}? Máy đang dùng mã cũ sẽ mất VPN và phải quét lại.`)) return;
-      phoneResult(await call("new-qr", { name: c.name }));
-      location.hash = "add"; $("result").scrollIntoView();
+      if (!confirm(`Cấp mã QR WireGuard mới cho ${c.name}? Khóa cũ hết hiệu lực: máy đang dùng sẽ mất VPN và phải quét lại.`)) return;
+      const r = await call("new-qr", { name: c.name });
+      c.qr = true; c.code = r.link.split("#")[1]; opened = { name: c.name, box: details(c) }; await refresh();
     }));
   } else if (c.agent) box.append(el("p", "Máy này tự punch bằng chương trình đã cài, không cần link.", "muted"));
   if (c.punch || c.app) {
@@ -99,7 +131,8 @@ function details(c) {
     form.onsubmit = (event) => submit(event, async () => {
       const r = await call("client", { name: c.name, internet: check.checked, dns: dns.value });
       dns.value = r.dns;
-      return c.app ? "Đã lưu. Máy tự nhận trong một phút." : "Đã lưu. Bấm Cấp QR mới rồi quét lại, hoặc tự sửa trong ứng dụng WireGuard.";
+      if (c.qr) showCode();
+      return c.app ? "Đã lưu. Máy tự nhận trong một phút." : c.qr ? "Đã lưu, mã QR ở trên đã đổi theo. Máy phải quét lại." : "Đã lưu. Bấm Cấp QR mới rồi quét lại, hoặc tự sửa trong ứng dụng WireGuard.";
     });
     box.append(form);
   }
@@ -137,10 +170,9 @@ function exported(r) {
 }
 
 function phoneResult(r) {
-  const more = el("details");
-  more.append(el("summary", "Không quét được mã?"), copyable("Cấu hình WireGuard", "Lưu thành file .conf rồi nhập vào ứng dụng.", r.conf));
-  $("result").replaceChildren(el("p", `Quét mã cho ${r.name} bằng ứng dụng WireGuard: bấm + → Scan from QR code. Mã chứa khóa bí mật và chỉ hiện lần này.`),
-    image("Mã QR cấu hình WireGuard", r.qr), copyable("Link punch", "Mở một lần trên điện thoại để trình duyệt nhớ mã, rồi lưu vào màn hình chính. Mở trang này trước mỗi lần bật WireGuard.", r.link), more);
+  $("result").replaceChildren(el("h3", `Mã QR WireGuard của ${r.name}`), wireguard(r),
+    copyable("Link punch", "Mở một lần trên điện thoại để trình duyệt nhớ mã, rồi lưu vào màn hình chính. Mở trang này trước mỗi lần bật WireGuard.", r.link),
+    el("p", "Xem lại lúc nào cũng được: trang Client, bấm vào tên máy.", "muted"));
 }
 
 async function loadSettings() {

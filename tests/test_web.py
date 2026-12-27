@@ -186,6 +186,15 @@ class WebTest(unittest.TestCase):
         self.assertTrue(data["qr"].startswith("<svg"))
         self.assertNotIn("PRIVATE", self.text())
         self.assertRegex(data["link"], "^%s/punch/3#[a-z0-9]{8}$" % re.escape(URL))
+        self.assertEqual(self.post("/api/qr", {"name": "phone"}), (200, data))  # The same again, at any time.
+        self.assertNotIn("PRIVATE", json.dumps(self.post("/api/status")[1]))
+        self.assertEqual({c["name"]: c["qr"] for c in self.post("/api/status")[1]["clients"]}, {"laptop": False, "phone": True})
+        self.post("/api/client", {"name": "phone", "internet": False, "dns": ""})
+        self.assertIn("AllowedIPs = 10.88.88.0/24", self.post("/api/qr", {"name": "phone"})[1]["conf"])
+        self.assertEqual(self.post("/api/qr", {"name": "laptop"})[0], 409)  # From before keys were kept.
+        self.assertEqual(self.post("/api/qr", {"name": "nobody"})[0], 404)
+        self.cookie = "__Host-punch-phone=" + data["link"].split("#")[1]
+        self.assertEqual(self.post("/api/qr", {"name": "phone"})[0], 401)  # The punch code opens nothing else.
 
     def test_new_qr_keeps_address_and_cuts_the_old_key(self):
         self.login()

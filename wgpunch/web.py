@@ -314,11 +314,16 @@ class Web:
             raise
 
     def phone(self, name, again=False):
-        """Phones have no agent: the key is made here, shown once and not kept."""
+        """Phones have no agent: the key is made here and kept, so that the QR code can be shown at any time."""
         if not again:
             self.peers.check_name(name)
         private, public = self.peers.wg.new_keys()
-        client = (self.peers.replace_key if again else self.peers.add)(name, public)
+        (self.peers.replace_key if again else self.peers.add)(name, public, private=private)
+        return self.show(name)
+
+    def show(self, name):
+        """Drawn from the current settings at every request; no image is stored."""
+        client, private = self.peers.saved(name)
         settings = self.settings(name)
         conf = wireguard_conf(client, private, settings["internet"], settings["dns"])
         return {"name": name, "conf": conf, "qr": self.draw(conf), "link": "%s#%s" % (self.punch_link(client["address"]), self.peers.punch_code(name))}
@@ -377,7 +382,7 @@ class Web:
     @staticmethod
     def draw(text):
         size, path = qr.path(text)
-        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><path fill="#fff" d="M0 0h%dv%dH0z"/><path d="%s"/></svg>' % (size, size, size, size, path))
+        return ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d"><path fill="#fff" d="M0 0h%dv%dH0z"/><path d="%s"/></svg>' % (size * 8, size * 8, size, size, size, size, path))
 
     # Requests of the page
 
@@ -389,6 +394,7 @@ class Web:
                 own = self.settings(client["name"])
                 client.update(internet=own["internet"], dns=own["dns"])
                 client["punch"] = None if client["agent"] or client["missing"] else self.punch_link(client["address"])
+                client["qr"] = bool(config["clients"].get(client["name"], {}).get("private_key"))
                 client["code"] = self.peers.punch_code(client["name"]) if client["punch"] else None
             return {"interface": config["interface"], "endpoint": config["endpoint"], "username": self.username(), "otp": bool(config.get("otp_secret")), "now": int(time.time()), "clients": clients}
         if path == "/api/otp-new":
@@ -399,6 +405,8 @@ class Web:
             return self.phone(data.get("name"))
         if path == "/api/client":
             return self.save_client(data.get("name"), data.get("internet"), data.get("dns"))
+        if path == "/api/qr":
+            return self.show(data.get("name"))
         if path == "/api/new-code":
             self.peers.lookup(data.get("name"))
             return {"code": self.peers.punch_code(data["name"], new=True)}

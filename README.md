@@ -63,7 +63,8 @@ port UDP trên gateway. Chỉ dùng IPv4. Không chạy cùng agent khác đang 
 - Gateway chỉ nghe ở 127.0.0.1 và chỉ tin `CF-Connecting-IP` từ `trusted_proxies`.
 - Nên bật mã OTP trong Cài đặt và khóa trang quản trị bằng Cloudflare Access.
 - Ai có mật khẩu quản trị đều thêm được máy vào VPN. Sai 5 lần thì IP đó bị khóa 15 phút; phiên hết hạn sau 12 giờ.
-- Khóa của máy tính được tạo trên chính máy đó. Khóa của điện thoại được tạo trên gateway, đi qua Cloudflare tới trình duyệt và không được lưu.
+- Khóa của máy tính được tạo trên chính máy đó. Khóa của điện thoại được tạo và lưu trên gateway (trong `state`)
+  để xem lại mã QR, và đi qua Cloudflare tới trình duyệt khi bạn mở mã. Ai vào được trang quản trị thì lấy được khóa này.
 - `/punch/<tên>` hỏi mã riêng của máy một lần, rồi nhớ bằng cookie. Không có mã thì gateway không gọi, nên người lạ không làm lệch địa chỉ của máy.
 - Quên mật khẩu (Docker): `sudo docker exec lht python -m wgpunch password --reset`.
 

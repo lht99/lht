@@ -91,7 +91,7 @@ class Peers:
         if name in self.app.config()["clients"]:
             raise Refused(409, "Tên %s đã có" % name)
 
-    def add(self, name, key, agent=False, app=False):
+    def add(self, name, key, agent=False, app=False, private=None):
         """Create the peer and return what the client needs, except its private key."""
         with self.lock:
             self.check_name(name)
@@ -117,6 +117,8 @@ class Peers:
             try:
                 self.save_conf(text.rstrip() + "\n\n# %s\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32\n" % (name, key, address))
                 config["clients"][name] = {"public_key": key, "listen_port": port, "token_sha256": token_hash(token), "address": address, "agent": agent, "app": app}
+                if private:  # Phones only, so that their QR code can be shown again.
+                    config["clients"][name]["private_key"] = private
                 files.save(self.app.config_path, config)
             except OSError:
                 self.wg.run("set", self.wg.interface, "peer", key, "remove")
@@ -131,7 +133,7 @@ class Peers:
                 "token": token, "interface": self.wg.interface, "listen_port": client["listen_port"],
                 "server_public_key": config["public_key"], "server_address": str(own.ip)}
 
-    def replace_key(self, name, key):
+    def replace_key(self, name, key, private=None):
         """Give a client a new key at the same address and port. The device with the old key is cut off."""
         with self.lock:
             config, text = files.load(self.app.config_path), self.conf()
@@ -149,11 +151,27 @@ class Peers:
             address = allowed.split(",")[0].split("/")[0]
             self.save_conf(text.replace(old, key))
             client["public_key"] = key
+            client.pop("private_key", None)
+            if private:
+                client["private_key"] = private
             client.pop("punch_code", None)  # The old device does not keep its access either.
             files.save(self.app.config_path, config)
             self.wg.run("set", self.wg.interface, "peer", old, "remove")
             self.wg.run("set", self.wg.interface, "peer", key, "allowed-ips", allowed)
             return self.describe(config, name, "%s/%d" % (address, own.network.prefixlen), own)
+
+    def saved(self, name):
+        """(description, private key) of a phone whose key was made here."""
+        client = self.lookup(name)
+        if not client.get("private_key"):
+            raise Refused(409, "Máy này chưa có QR lưu sẵn. Bấm Cấp QR mới một lần để tạo")
+        allowed = next((s["address"] for s in self.status() if s["name"] == name), "")
+        if not allowed:
+            raise Refused(409, "Máy này không có trong WireGuard. Hãy xóa rồi thêm lại")
+        found = re.search(r"(?m)^\s*Address\s*=\s*([0-9.]+/[0-9]+)", self.conf())
+        own = ipaddress.ip_interface(found.group(1))
+        address = allowed.replace(",", " ").split()[0].split("/")[0]
+        return self.describe(self.app.config(), name, "%s/%d" % (address, own.network.prefixlen), own), client["private_key"]
 
     def remove(self, name):
         with self.lock:
