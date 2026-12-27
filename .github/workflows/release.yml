@@ -42,6 +42,6 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/lhtpunch:${{ env.N }}
             ghcr.io/${{ github.repository_owner }}/lhtpunch:latest
       - run: git archive --format=tar.gz --prefix=lht/ -o "lhtpunch-$N.tar.gz" HEAD
-      - run: gh release create "$GITHUB_REF_NAME" "lhtpunch-$N.tar.gz" deploy/compose.gateway.yml deploy/compose.client.yml --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" "lhtpunch-$N.tar.gz" deploy/compose.gateway.yml deploy/compose.client.yml --title "LHTunnel $N" --notes-file RELEASE.md
         env:
           GH_TOKEN: ${{ github.token }}

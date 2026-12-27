@@ -17,6 +17,7 @@ from .direct import Pairs
 from .peers import Peers
 from .phones import Phones
 from .punch import Puncher
+from .rate import Rate
 from .server_common import Refused, token_hash
 from .web import PAGES, Web, asset
 from .wg import WgError, WireGuard
@@ -89,7 +90,7 @@ class PunchServer:
         self.peers = Peers(self, self.puncher.wg, store)
         self.web = Web(self, self.peers)
         self.restart = lambda: os._exit(3)  # Docker or the scheduled task starts the program again.
-        self.phones, self.pairs = Phones(self), Pairs(self)
+        self.phones, self.pairs, self.rate = Phones(self), Pairs(self), Rate()
 
     def config(self):
         """Current configuration; an added client works without a restart."""
@@ -157,6 +158,14 @@ def make_handler(app):
         def ip(self, claimed=None):
             return public_ipv4(self.visitor(), claimed)
 
+        def throttle(self, path):
+            if self.headers.get("CF-Connecting-IP"):  # Without it nothing but /healthz answers.
+                address = limit_key(self.visitor())
+                app.rate.count("all", address)
+                kind = "install" if path == "/enroll" or path.startswith("/i/") else "login" if path in ("/share", "/api/login", "/api/create-password") else ""
+                if kind:
+                    app.rate.count(kind, address)
+
         def body(self):
             """Read once, before any refusal: closing with unread data can lose the answer."""
             if self.data is None:
@@ -186,6 +195,8 @@ def make_handler(app):
                 self.reply(200, *(result if isinstance(result, tuple) else (result,)))
             except Refused as exc:
                 self.reply(exc.status, {"error": str(exc)})
+            except UnicodeError:  # Half of a character, which JSON allows.
+                self.reply(400, {"error": "invalid text"})
             except WgError as exc:
                 log.error("Lệnh wg lỗi: %s", exc)
                 self.reply(500, {"error": "Lệnh wg lỗi: %s" % exc})
@@ -202,6 +213,7 @@ def make_handler(app):
 
             def work():
                 path = route(self.path)
+                self.throttle(path)
                 if path == "/healthz":
                     return {"ok": True}
                 if path == "/ip" and "text/html" not in self.headers.get("Accept", ""):  # curl
@@ -223,6 +235,7 @@ def make_handler(app):
 
             def work():
                 data, path = self.body(), route(self.path)
+                self.throttle(path)
                 if path == "/enroll":
                     ip = self.visitor()
                     client = app.web.enroll(data.get("code"), data.get("public_key"), data.get("app"))
@@ -318,6 +331,22 @@ def make_handler(app):
 
 class HttpServer(ThreadingHTTPServer):
     daemon_threads = True
+    room = threading.BoundedSemaphore(128)  # Requests at the same time.
+
+    def process_request(self, request, address):
+        if not self.room.acquire(timeout=2):
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self.room.release()
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self.room.release()
 
 
 def serve(config_path, store=None):
