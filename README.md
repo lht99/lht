@@ -69,3 +69,7 @@ port UDP trên gateway. Chỉ dùng IPv4. Không chạy cùng agent khác đang 
 ## Test
 
     python -m unittest discover -s tests -t .
+
+## Giấy phép
+
+MIT, xem [LICENSE](LICENSE).

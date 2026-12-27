@@ -23,7 +23,7 @@ PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascrip
          "/guide": ("guide.html", "text/html"), "/my-ip": ("ip.html", "text/html"), "/ip.js": ("ip.js", "text/javascript"),
          "/punch": ("phone.html", "text/html"), "/phone.js": ("phone.js", "text/javascript")}
 ROOT = os.path.dirname(HERE)
-PARTS = ("wgpunch", "deploy", "windows", "Dockerfile", ".dockerignore", "compose.yml", "healthcheck.py", "docker.sh", "README.md", "HUONG-DAN-DOCKER.md", "VERSION", "release.sh", ".gitignore", ".gitattributes")
+PARTS = ("wgpunch", "deploy", "windows", "Dockerfile", ".dockerignore", "compose.yml", "healthcheck.py", "docker.sh", "README.md", "HUONG-DAN-DOCKER.md", "VERSION", "LICENSE", "release.sh", ".gitignore", ".gitattributes")
 SCRIPTS = {"windows.ps1", "docker.sh", "linux.sh"}
 
 
