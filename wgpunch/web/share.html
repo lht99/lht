@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhận VPN</title>
+<link rel="stylesheet" href="/punch/-/style.css">
+<body>
+<nav aria-label="Menu">
+  <strong>LHTunnel</strong>
+  <a href="/punch">Punch</a>
+  <a href="/ip">Xem IP</a>
+  <a href="/punch/-/guide">Hướng dẫn</a>
+</nav>
+<main>
+  <h1>Nhận cấu hình VPN</h1>
+  <section id="enter">
+    <form>
+      <label for="user">Tên đăng nhập</label>
+      <input id="user" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+      <label for="password">Mật khẩu</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button>Xem</button>
+      <p class="error" role="alert"></p>
+    </form>
+  </section>
+  <div id="shown"></div>
+</main>
+<script src="/punch/-/common.js"></script>
+<script src="/punch/-/share.js"></script>

@@ -12,7 +12,7 @@ import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import files
+from . import backup, files
 from .peers import Peers
 from .phones import Phones
 from .punch import Puncher
@@ -23,6 +23,7 @@ from .wg import WgError, WireGuard
 log = logging.getLogger("server")
 
 MAX_BODY = 1024
+MAX_BACKUP = 2 * 1024 * 1024
 SECURITY = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.ipify.org; img-src 'self' data:; "
                                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -34,7 +35,7 @@ SECURITY = {
 # Everything that phones, clients and installers need lies below this path, so that Cloudflare Access can
 # close the rest: only /punch and /ip have to stay open. "-" is not used as the name of a client.
 PUBLIC = "/punch/-/"
-OPEN = re.compile(r"style\.css|phone\.js|ip\.js|guide|phone|where|config|enroll|i/[A-Za-z0-9_-]{32}/[A-Za-z0-9.-]+")
+OPEN = re.compile(r"style\.css|phone\.js|ip\.js|share\.js|common\.js|share|guide|phone|where|config|enroll|i/[A-Za-z0-9_-]{32}/[A-Za-z0-9.-]+")
 
 
 def route(path):
@@ -86,6 +87,7 @@ class PunchServer:
         self.puncher = puncher or Puncher(WireGuard(self.config()["interface"]))
         self.peers = Peers(self, self.puncher.wg, store)
         self.web = Web(self, self.peers)
+        self.restart = lambda: os._exit(3)  # Docker or the scheduled task starts the program again.
         self.phones = Phones(self)
 
     def config(self):
@@ -108,10 +110,12 @@ class PunchServer:
         if scheme == "Bearer":
             for name, client in self.config()["clients"].items():
                 if hmac.compare_digest(client["token_sha256"], digest):
-                    found = name, client["public_key"]
+                    found = name, client
         if found is None:
             raise Refused(401, "invalid token")
-        return found
+        if not self.peers.active(found[1]):  # The same answer code: the client then gives its machine the normal network back.
+            raise Refused(401, "Máy này đang bị tạm khóa, hết hạn hoặc hết dung lượng")
+        return found[0], found[1]["public_key"]
 
     def punch(self, name, key, ip, port):
         if type(port) is not int or not 1 <= port <= 65535:
@@ -163,7 +167,8 @@ def make_handler(app):
                 length = int(self.headers.get("Content-Length", ""))
             except ValueError:
                 raise Refused(411, "Content-Length required")
-            if not 0 <= length <= MAX_BODY:
+            most = MAX_BACKUP if route(self.path) == "/api/restore" and app.web.signed_in(self.headers.get("Cookie")) else MAX_BODY
+            if not 0 <= length <= most:
                 self.rfile.read(max(0, min(length, 64 * MAX_BODY)))  # Otherwise the answer may get lost.
                 raise Refused(413, "body too large")
             try:
@@ -224,6 +229,13 @@ def make_handler(app):
                     return client
                 if path.startswith("/api/"):
                     return self.api(path)
+                if path == "/share":
+                    if self.headers.get("Origin") != app.config()["url"]:
+                        raise Refused(403, "Yêu cầu không đến từ trang này")
+                    source = limit_key(self.visitor())
+                    shown = app.web.guest(source, data.get("user"), data.get("password"))
+                    log.info("Tài khoản chia sẻ của %s đăng nhập từ %s", shown["name"], source)
+                    return shown, "application/json", app.phones.cookie(shown["name"])  # This browser may punch for it.
                 if path in ("/phone", "/where"):
                     if self.headers.get("Origin") != app.config()["url"]:
                         raise Refused(403, "Yêu cầu không đến từ trang này")
@@ -281,6 +293,14 @@ def make_handler(app):
                 session = (app.web.otp_on if path == "/api/otp-on" else app.web.otp_off)(ip, data.get("password"), data.get("otp"))
                 log.info("Đã %s xác thực OTP, từ %s", "bật" if path == "/api/otp-on" else "tắt", ip)
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
+            if path in ("/api/backup", "/api/restore"):  # All keys leave or change, so the password is asked again.
+                app.web.check(ip, data.get("password"), otp=data.get("otp"))
+                log.info("Trang quản trị (%s): %s", ip, path)
+                if path == "/api/backup":
+                    return backup.export(app)
+                count = backup.restore(app, data.get("data"), app.web.clean)
+                threading.Timer(1.5, app.restart).start()  # After this answer.
+                return {"clients": count}
             answer = app.web.api(path, data)
             if path != "/api/status" and data:
                 log.info("Trang quản trị (%s): %s %s", ip, path, data.get("name"))

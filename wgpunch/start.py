@@ -6,7 +6,7 @@ import signal
 import sys
 import threading
 
-from . import files, gateway, linux
+from . import backup, files, gateway, linux
 from .client import Agent, enroll
 from .http import ApiError, public_ip
 from .peers import write_text
@@ -85,6 +85,11 @@ def run_gateway():
     name, conf = config["interface"], config["wg_conf"]
     with open(conf, encoding="utf-8") as handle:
         text = handle.read()
+
+    def bring_up():
+        linux.call("ip", "link", "del", "dev", name, quiet=True)
+        linux.call("wg-quick", "up", conf)
+    backup.finish(SERVER, config, lambda old: write_text(conf, old), bring_up)
     if not linux.exists(name):
         linux.call("wg-quick", "up", conf)
     linux.call("ip", "link", "set", "mtu", "1420", "dev", name)

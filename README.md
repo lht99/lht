@@ -51,6 +51,13 @@ Mở **Thêm máy** trên trang quản trị, chọn loại, rồi chép lệnh 
 
 Windows gateway chia sẻ Internet bằng NetNat. Máy chưa có NetNat thì phải bật Hyper-V hoặc Containers trong Windows Features rồi khởi động lại.
 
+Mỗi máy đặt được **hạn dùng** và **dung lượng tối đa** (tải lên và xuống cộng lại), lúc thêm hoặc sửa sau; hoặc **tạm khóa**. Máy bị khóa, hết hạn hay
+hết dung lượng bị gỡ khỏi WireGuard trong vòng 20 giây nên không bắt tay được nữa, nhưng giữ nguyên khóa, IP và cấu hình để mở lại.
+**Tài khoản chia sẻ** cho người khác xem QR và link punch của đúng một máy, tại `https://TÊN_MIỀN/punch/-/share`.
+
+**Sao lưu và khôi phục** nằm trong Cài đặt: một file `.lht` mã hóa bằng mật khẩu bạn đặt. Đổi máy chủ: dựng gateway mới với cùng `DOMAIN`, trỏ tunnel
+sang, tạo tài khoản, rồi khôi phục. Client Windows, Linux và Docker tự nhận địa chỉ mới; điện thoại quét lại QR vì địa chỉ gateway nằm trong ứng dụng.
+
 Sửa đường đi (0.0.0.0/0 hay chỉ dải VPN) và DNS: bấm vào tên máy. Windows client tự nhận trong một phút; điện thoại phải quét QR mới.
 
 ## Khi nào không punch được

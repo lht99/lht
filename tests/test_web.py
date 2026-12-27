@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import http.client
 import io
 import json
@@ -30,6 +31,8 @@ class LiveWg(FakeWg):
         self.allowed = {KEY: "10.88.88.2/32"}
 
     def run(self, *args, **_):
+        if args[0] == "pubkey":
+            return base64.b64encode(hashlib.sha256(_["input"].encode()).digest()).decode()
         if args[0] == "show":
             value = {"allowed-ips": None, "transfer": "5\t6", "latest-handshakes": "7", "endpoints": "(none)"}[args[2]]
             return "\n".join("%s\t%s" % (k, value or v) for k, v in self.allowed.items())
@@ -56,7 +59,8 @@ class WebTest(unittest.TestCase):
                                "trusted_proxies": ["127.0.0.1"], "admin_password": password_hash("right"),
                                "clients": {"laptop": {"public_key": KEY, "listen_port": 51821, "token_sha256": token_hash("t")}}})
         self.wg = LiveWg()
-        server = HttpServer(("127.0.0.1", 0), make_handler(PunchServer(self.path, puncher(self.wg))))
+        self.app = PunchServer(self.path, puncher(self.wg))
+        server = HttpServer(("127.0.0.1", 0), make_handler(self.app))
         self.port, self.cookie = server.server_address[1], None
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -387,9 +391,13 @@ class WebTest(unittest.TestCase):
             self.assertNotIn(b"9.9.9.9", data)
 
     def otp(self, ahead=0):
-        return totp.code(files.load(self.path)["otp_secret"], int(time.time()) // totp.STEP + ahead)
+        return totp.code(files.load(self.path)["otp_secret"], self.clock // totp.STEP + ahead)
 
     def test_one_time_codes(self):
+        self.clock = int(time.time())  # Stands still, or a new code would begin in the middle of the test.
+        clock = mock.patch("wgpunch.totp.time", mock.Mock(time=lambda: self.clock))
+        clock.start()
+        self.addCleanup(clock.stop)
         self.assertEqual(totp.code(base64.b32encode(b"12345678901234567890").decode(), 59 // 30), "287082")  # RFC 6238
         self.assertEqual(self.post("/api/otp-new")[0], 401)
         self.login()
@@ -397,7 +405,7 @@ class WebTest(unittest.TestCase):
         self.login()
         shown = self.post("/api/otp-new")[1]
         self.assertTrue(shown["qr"].startswith("<svg"))
-        secret, step = shown["secret"].replace(" ", ""), int(time.time()) // totp.STEP
+        secret, step = shown["secret"].replace(" ", ""), self.clock // totp.STEP
         self.assertEqual(self.post("/api/otp-on", {"password": "right", "otp": "000"})[0], 403)
         self.assertEqual(self.post("/api/otp-on", {"password": "wrong", "otp": totp.code(secret, step)})[0], 403)
         self.assertNotIn("otp_secret", files.load(self.path))
@@ -430,6 +438,184 @@ class WebTest(unittest.TestCase):
             answers = [self.post("/api/login", {"username": "admin", "password": "right", "otp": "x"}, ip="1.0.%d.1" % n)[0] for n in range(8)]
         self.assertEqual(answers, [403] * 6 + [429] * 2)
 
+    def shared(self, **login):
+        return self.post("/punch/-/share", login)
+
+    def test_blocked_and_expired_clients_are_not_in_wireguard(self):
+        self.login()
+        self.post("/api/phone", {"name": "phone"})
+        before = self.text()
+        for bad in ({"blocked": 1, "until": 0}, {"blocked": False, "until": "x"}, {"blocked": False, "until": 5}, {"blocked": False, "until": -1}, {"blocked": False, "until": True}):
+            self.assertEqual(self.post("/api/access", dict(bad, name="phone"))[0], 400, bad)
+        self.assertEqual(self.post("/api/access", {"name": "phone", "blocked": True, "until": 0})[0], 200)
+        self.assertEqual((list(self.wg.allowed), self.text()), ([KEY], CONF))
+        state = self.post("/api/status")[1]["clients"][1]
+        self.assertEqual((state["blocked"], state["active"], state["address"]), (True, False, "10.88.88.3/32"))
+        self.assertEqual(self.post("/phone", {"name": "3"})[0], 403)
+        self.assertEqual(self.post("/api/new-qr", {"name": "phone"})[0], 409)
+        self.wg.new_keys = lambda: ("OTHER", "D" * 42 + "A=")
+        self.assertIn("10.88.88.4/24", self.post("/api/phone", {"name": "second"})[1]["conf"])  # The address stays reserved.
+        self.post("/api/remove", {"name": "second"})
+        self.assertEqual(self.post("/api/access", {"name": "phone", "blocked": False, "until": int(time.time()) + 3600})[0], 200)
+        self.assertEqual((self.wg.allowed[NEW], self.text()), ("10.88.88.3/32", before))
+        app = PunchServer(self.path, puncher(self.wg))
+        app.peers.enforce()
+        self.assertIn(NEW, self.wg.allowed)
+        config = files.load(self.path)
+        config["clients"]["phone"]["until"] = int(time.time()) - 1
+        files.save(self.path, config)
+        app.peers.enforce()
+        self.assertEqual((list(self.wg.allowed), self.text()), ([KEY], CONF))
+
+    def test_volume_is_added_up_and_limited(self):
+        self.login()
+        raw, plain = {KEY: 5, NEW: 0}, self.wg.run
+        self.wg.run = lambda *a, **k: "\n".join("%s\t%d\t%d" % (key, raw[key], 1) for key in self.wg.allowed) if a[:1] + a[2:3] == ("show", "transfer") else plain(*a, **k)
+        for bad in ({"quota": -1}, {"quota": 1.5}, {"quota": "1"}, {"until": 5}, {"until": None}):
+            self.assertEqual(self.post("/api/phone", dict({"name": "phone"}, **bad))[0], 400, bad)
+        until = int(time.time()) + 86400
+        self.assertEqual(self.post("/api/phone", {"name": "phone", "until": until, "quota": 1000})[0], 200)
+
+        def phone():
+            return next(c for c in self.post("/api/status")[1]["clients"] if c["name"] == "phone")
+        peers = self.app.peers
+        raw[NEW] = 499
+        peers.tick()
+        self.assertEqual((phone()["used"], phone()["quota"], phone()["until"], phone()["active"]), (500, 1000, until, True))
+        peers.tick()
+        self.assertEqual(phone()["used"], 500)
+        raw[NEW] = 99  # A new tunnel counts from 0 again.
+        peers.tick()
+        self.assertEqual(phone()["used"], 600)
+        again = PunchServer(self.path, puncher(self.wg)).peers  # So does nothing twice after a restart of the program.
+        again.tick()
+        self.assertEqual(again.usage["phone"]["used"], 600)
+        raw[NEW] = 499
+        peers.tick()
+        self.assertEqual((phone()["used"], phone()["spent"], phone()["active"]), (1000, True, False))
+        self.assertNotIn(NEW, self.wg.allowed)
+        self.assertNotIn(NEW, self.text())
+        self.assertEqual(self.post("/phone", {"name": "phone"})[0], 403)
+        raw[NEW] = 0
+        self.post("/api/access", {"name": "phone", "blocked": False, "until": 0, "quota": 2000})
+        self.assertEqual((phone()["used"], phone()["active"], NEW in self.wg.allowed), (1000, True, True))
+        self.post("/api/access", {"name": "phone", "blocked": False, "until": 0, "quota": 500})
+        self.assertFalse(phone()["active"])
+        self.post("/api/access", {"name": "phone", "blocked": False, "until": 0, "quota": 500, "reset": True})
+        self.assertTrue(phone()["active"])
+        self.assertLess(phone()["used"], 10)
+
+    def test_limits_of_an_install_link(self):
+        self.login()
+        until = int(time.time()) + 86400
+        code = re.search(r"/i/([^/]+)/", self.post("/api/link", {"name": "pc", "until": until, "quota": 7})[1]["windows"]).group(1)
+        self.assertEqual(self.post("/enroll", {"code": code, "public_key": NEW, "app": True})[0], 200)
+        client = files.load(self.path)["clients"]["pc"]
+        self.assertEqual((client["until"], client["quota"]), (until, 7))
+
+    def test_blocked_agent_is_told_like_a_removed_one(self):
+        self.login()
+        self.post("/api/access", {"name": "laptop", "blocked": True, "until": 0})
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        connection.request("POST", "/punch", '{"port": 1}', {"CF-Connecting-IP": "8.8.4.4", "Authorization": "Bearer t"})
+        response = connection.getresponse()
+        self.assertEqual((response.status, self.wg.endpoints), (401, []))
+        response.read()
+        connection.close()
+
+    def test_shared_account_sees_one_client_only(self):
+        self.login()
+        self.assertEqual(self.post("/api/share", {"name": "laptop", "user": "ban"})[0], 409)  # No key kept.
+        self.post("/api/phone", {"name": "phone"})
+        for user in ("admin", "a b", "", None):
+            self.assertIn(self.post("/api/share", {"name": "phone", "user": user})[0], (400, 409))
+        made = self.post("/api/share", {"name": "phone", "user": "Ban"})[1]
+        self.assertEqual(made["url"], URL + "/punch/-/share")
+        self.assertNotIn(made["password"], json.dumps(files.load(self.path)))
+        self.assertEqual(self.post("/api/status")[1]["clients"][1]["share"], "Ban")
+        self.cookie = None
+        self.assertEqual(self.raw("GET", "/punch/-/share")[0].status, 200)
+        self.assertEqual(self.post("/punch/-/share", {"user": "ban", "password": made["password"]}, origin="https://evil.example")[0], 403)
+        response, data = self.raw("POST", "/punch/-/share", {"user": "ban", "password": made["password"]})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(sorted(json.loads(data)), ["conf", "link", "name", "qr", "quota", "until", "used"])
+        self.cookie = response.headers["Set-Cookie"].split(";")[0]
+        self.assertTrue(self.cookie.startswith("__Host-punch-phone="))
+        self.assertEqual(self.post("/phone", {"name": "phone"})[0], 200)
+        for path in ("status", "qr", "access", "backup"):
+            self.assertEqual(self.post("/api/" + path, {"name": "phone"})[0], 401)
+        self.assertEqual(self.post("/api/login", {"username": "ban", "password": made["password"]}, ip="1.0.0.9")[0], 403)
+        for _ in range(5):
+            self.assertEqual(self.post("/punch/-/share", {"user": "nobody", "password": "x"}, ip="1.0.0.8")[0], 403)
+        self.assertEqual(self.post("/punch/-/share", {"user": "ban", "password": made["password"]}, ip="1.0.0.8")[0], 429)
+        self.cookie = None
+        self.login()
+        self.post("/api/access", {"name": "phone", "blocked": True, "until": 0})
+        self.assertIn("hết hạn", self.shared(user="ban", password=made["password"])[1]["error"])
+        self.post("/api/access", {"name": "phone", "blocked": False, "until": 0})
+        self.post("/api/unshare", {"name": "phone"})
+        self.assertEqual(self.shared(user="ban", password=made["password"])[0], 403)
+
+    def test_backup_and_restore(self):
+        def key(letter):
+            return letter * 42 + "A="
+        with open(self.conf, "w") as handle:
+            handle.write(CONF.replace("HIDDEN", key("P")).replace("PrivateKey", "PostUp = echo hi\nPrivateKey") + "\n[Peer]\nPublicKey = %s\nAllowedIPs = 10.88.88.50/32\n" % key("X"))
+        self.login()
+        self.wg.new_keys = lambda: (key("Q"), NEW)
+        shown = self.post("/api/phone", {"name": "phone"})[1]
+        self.post("/api/share", {"name": "phone", "user": "ban"})
+        self.post("/api/access", {"name": "laptop", "blocked": True, "until": 0})
+        self.assertEqual(self.post("/api/backup", {"password": "wrong"}, ip="1.0.0.5")[0], 403)
+        status, data = self.post("/api/backup", {"password": "right"})
+        self.assertEqual((status, sorted(data["clients"]), data["server"]), (200, ["laptop", "phone"], {"private_key": key("P"), "address": "10.88.88.1/24", "port": 51888}))
+        self.assertEqual(data["others"], [{"public_key": key("X"), "allowed": "10.88.88.50/32"}])
+        for word in ("admin_password", "PostUp", "otp"):
+            self.assertNotIn(word, json.dumps(data))
+        # Another gateway: other key and range, its own account.
+        restarted = threading.Event()
+        self.app.restart = restarted.set
+        config = files.load(self.path)
+        files.save(self.path, dict(config, clients={}, endpoint="9.9.9.9:1234", public_key=SERVER_KEY))
+        with open(self.conf, "w") as handle:
+            handle.write("[Interface]\nAddress = 10.1.1.1/24\nListenPort = 1234\nPrivateKey = %s\n" % key("Z"))
+        kept = self.text()
+
+        def broken(change):
+            copy = json.loads(json.dumps(data))
+            change(copy)
+            return copy
+        for change in (lambda d: d.update(format="x"), lambda d: d["server"].update(address="10.1.1.1/24\nPostUp = x"), lambda d: d["server"].update(private_key="x"),
+                       lambda d: d["server"].update(port=0), lambda d: d["clients"].update({"a\nPostUp = x": d["clients"]["phone"]}),
+                       lambda d: d["clients"]["phone"].update(allowed="10.88.88.3/32\nPostUp = x"), lambda d: d["clients"]["phone"].update(public_key=NEW + "\n"),
+                       lambda d: d["clients"]["phone"].update(public_key=KEY), lambda d: d["clients"]["phone"].update(dns="x\ny", internet=True),
+                       lambda d: d["clients"]["phone"].update(until="1"), lambda d: d["others"].append("x"), lambda d: d["others"][0].update(allowed=""),
+                       lambda d: d["clients"]["phone"]["share"].update(user="a\nb"), lambda d: d.update(clients=[]), lambda d: d.update(server=None), lambda d: d["server"].update(address=None)):
+            self.assertEqual(self.post("/api/restore", {"password": "right", "data": broken(change)})[0], 400)
+        self.assertEqual(self.post("/api/restore", {"password": "right", "data": None})[0], 400)
+        self.assertEqual(self.text(), kept)
+        self.assertEqual(self.post("/api/restore", {"password": "right", "data": data})[1], {"clients": 2})
+        self.assertTrue(restarted.wait(5))
+        config = files.load(self.path)
+        self.assertEqual((config["endpoint"], config["url"], config["restored"]), ("9.9.9.9:51888", URL, True))
+        self.assertIn("admin_password", config)
+        self.assertEqual(config["public_key"], base64.b64encode(hashlib.sha256((key("P") + "\n").encode()).digest()).decode())
+        text = self.text()
+        self.assertNotIn("PostUp", text)
+        self.assertNotIn(KEY, text)  # Still blocked.
+        for part in ("PrivateKey = " + key("P"), "Address = 10.88.88.1/24", "ListenPort = 51888", NEW, key("X")):
+            self.assertIn(part, text)
+        self.assertEqual(config["clients"]["phone"]["private_key"], key("Q"))
+        self.assertEqual(config["clients"]["phone"]["punch_code"], shown["link"].split("#")[1])
+        self.assertEqual(files.load(self.path + ".before-restore")["conf"], kept)
+
+    def test_big_bodies_only_for_a_signed_in_restore(self):
+        big = {"password": "x", "data": "x" * 5000}
+        self.assertEqual(self.post("/api/restore", big)[0], 413)
+        self.login()
+        self.assertEqual(self.post("/api/restore", big)[0], 403)
+        self.assertEqual(self.post("/api/login", dict(big, username="a"))[0], 413)
+
     def test_punch_code_changes(self):
         self.login()
         state = self.post("/api/status")[1]["clients"][0]
@@ -459,7 +645,7 @@ class WebTest(unittest.TestCase):
         for path in ("status", "link", "login", "remove"):
             self.assertEqual(self.post("/punch/-/api/" + path, {"name": "laptop"})[0], 404)
         self.assertEqual(self.text(), CONF)
-        for page in ("/punch/laptop", "/ip", "/punch/-/guide"):  # Below Access they may load nothing else.
+        for page in ("/punch/laptop", "/ip", "/punch/-/guide", "/punch/-/share"):  # Below Access they may load nothing else.
             html = self.raw("GET", page, accept="text/html")[1].decode()
             loaded = re.findall(r'(?:src|stylesheet" href)="([^"]+)"', html)
             self.assertTrue(loaded and all(u.startswith("/punch/-/") for u in loaded), loaded)

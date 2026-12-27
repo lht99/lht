@@ -50,8 +50,14 @@ class Phones:
                     self.heard[key] = received, now if received else float("-inf")
 
     def watch(self):
-        asked = float("-inf")
+        asked = checked = float("-inf")
         while True:
+            if time.monotonic() - checked > 20:
+                checked = time.monotonic()
+                try:
+                    self.app.peers.tick()
+                except Exception as exc:
+                    log.warning("Chưa kiểm tra được giới hạn của các máy: %s", exc)
             if time.monotonic() - asked > EGRESS_SECONDS:
                 asked = time.monotonic()
                 try:
@@ -125,6 +131,8 @@ class Phones:
         name, client, state = self.find(who)
         key = client["public_key"]
         self.sample()
+        if not state["active"]:
+            raise Refused(403, "Máy %s đang bị tạm khóa, hết hạn hoặc hết dung lượng. Hỏi người quản trị." % name)
         if state["missing"]:
             raise Refused(409, "Máy %s không có trong WireGuard. Hãy xóa và tạo lại trên trang quản trị." % name)
         alive = self.alive(key, state)

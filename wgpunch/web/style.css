@@ -38,3 +38,4 @@ nav strong { padding: 8px 12px; color: var(--main); }
 .ip { font-size: 1.6rem; font-weight: 700; overflow-wrap: anywhere; } .ip:empty { display: none; }
 details p, details ol { margin-top: 10px; }
 #otpQr img { width: min(100%, 220px); display: block; margin: 10px 0; } button.danger { margin-right: 8px; }
+.quick { margin: 0 0 12px; } .quick button { padding: 6px 10px; }

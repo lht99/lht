@@ -1,13 +1,17 @@
 """Clients: WireGuard peer (running and in the .conf file) together with their punch entry."""
 import ipaddress
+import logging
 import os
 import re
 import secrets
 import threading
+import time
 
 from . import files
+from .backup import peers_in
 from .server_common import Refused, token_hash
 
+log = logging.getLogger("peers")
 NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
 KEY = re.compile(r"[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=")
 
@@ -45,6 +49,7 @@ def without_peer(text, key):
 class Peers:
     def __init__(self, app, wg, store=None):
         self.app, self.wg, self.lock = app, wg, threading.RLock()
+        self.usage = files.load(self.usage_path(), {})  # name -> {"used", "seen", "key"}
         self.store = store  # Windows keeps the .conf file encrypted: something with read() and write(text).
 
     def conf_path(self):
@@ -59,6 +64,93 @@ class Peers:
             return self.store.read()
         with open(self.conf_path(), encoding="utf-8") as handle:
             return handle.read()
+
+    @staticmethod
+    def active(client):
+        """Not switched off by the administrator, not past its last day, not over its volume."""
+        return not client.get("blocked") and not client.get("spent") and not (client.get("until") and time.time() >= client["until"])
+
+    @staticmethod
+    def limits(until, quota):
+        """0 means without a limit. until: Unix time; quota: bytes, received and sent together."""
+        if any(type(n) is not int or not 0 <= n < 2 ** 60 for n in (until, quota)):
+            raise Refused(400, "Hạn dùng hoặc dung lượng không hợp lệ")
+        if until and until <= time.time():
+            raise Refused(400, "Hạn dùng phải ở tương lai")
+        return {"until": until, "quota": quota}
+
+    def usage_path(self):
+        return os.path.join(os.path.dirname(os.path.abspath(self.app.config_path)), "usage.json")
+
+    def count(self):
+        """Add up the volume of every client: the counters of WireGuard start at 0 with every new tunnel."""
+        with self.lock:
+            rows = (line.split() for line in self.wg.run("show", self.wg.interface, "transfer").splitlines())
+            live = {row[0]: int(row[1]) + int(row[2]) for row in rows if len(row) == 3}
+            config, changed, old = files.load(self.app.config_path), False, self.usage
+            usage = {}
+            for name, client in config["clients"].items():
+                entry, now = dict(old.get(name) or {"used": 0, "seen": 0, "key": client["public_key"]}), live.get(client["public_key"])
+                if now is not None:
+                    seen = entry["seen"] if entry["key"] == client["public_key"] and now >= entry["seen"] else 0
+                    entry.update(used=entry["used"] + now - seen, seen=now, key=client["public_key"])
+                usage[name] = entry
+                spent = bool(client.get("quota")) and entry["used"] >= client["quota"]
+                if spent != bool(client.get("spent")):
+                    client["spent"], changed = spent, True
+            if usage != old:
+                self.usage = usage
+                files.save(self.usage_path(), usage)
+            if changed:
+                files.save(self.app.config_path, config)
+
+    def tick(self):
+        self.count()
+        self.enforce()
+
+    @staticmethod
+    def allowed(client):
+        return client.get("allowed") or (client["address"] + "/32" if client.get("address") else "")
+
+    def access(self, name, blocked, until, quota=0, reset=False):
+        """Switch a client off or on, or limit it. It keeps its key, address and settings."""
+        self.lookup(name)
+        if type(blocked) is not bool:
+            raise Refused(400, "invalid blocked")
+        limits = self.limits(until, quota)
+        with self.lock:
+            self.count()
+            if reset is True:
+                self.usage[name] = dict(self.usage[name], used=0)
+                files.save(self.usage_path(), self.usage)
+            config = files.load(self.app.config_path)
+            config["clients"][name].update(limits, blocked=blocked)
+            files.save(self.app.config_path, config)
+            self.tick()
+
+    def enforce(self):
+        """WireGuard and its .conf file hold only the clients that may connect now."""
+        with self.lock:
+            config, text = files.load(self.app.config_path), self.conf()
+            present, changed = peers_in(text), False
+            for name, client in config["clients"].items():
+                key, wanted = client["public_key"], self.active(client)
+                if wanted == (key in present):
+                    continue
+                if wanted:
+                    if not self.allowed(client):
+                        continue
+                    text = text.rstrip() + "\n\n# %s\n[Peer]\nPublicKey = %s\nAllowedIPs = %s\n" % (name, key, self.allowed(client))
+                    self.save_conf(text)
+                    self.wg.run("set", self.wg.interface, "peer", key, "allowed-ips", self.allowed(client))
+                else:
+                    client["allowed"], changed = present[key] or self.allowed(client), True
+                    files.save(self.app.config_path, config)  # First: without it the address would be lost.
+                    text = without_peer(text, key)
+                    self.save_conf(text)
+                    self.wg.run("set", self.wg.interface, "peer", key, "remove")
+                log.info("%s: %s", name, "được kết nối lại" if wanted else "đã ngắt (tạm khóa, hết hạn hoặc hết dung lượng)")
+            return changed
 
     def lookup(self, name):
         client = self.app.config()["clients"].get(name) if isinstance(name, str) else None
@@ -91,7 +183,7 @@ class Peers:
         if name in self.app.config()["clients"]:
             raise Refused(409, "Tên %s đã có" % name)
 
-    def add(self, name, key, agent=False, app=False, private=None):
+    def add(self, name, key, agent=False, app=False, private=None, limits=None):
         """Create the peer and return what the client needs, except its private key."""
         with self.lock:
             self.check_name(name)
@@ -105,7 +197,8 @@ class Peers:
             if not found:
                 raise Refused(500, "File cấu hình WireGuard không có Address IPv4")
             own = ipaddress.ip_interface(found.group(1))
-            used = set(re.findall(r"[0-9]+(?:\.[0-9]+){3}", text + " " + self.wg.run("show", self.wg.interface, "allowed-ips")))
+            used = set(re.findall(r"[0-9]+(?:\.[0-9]+){3}", text + " " + self.wg.run("show", self.wg.interface, "allowed-ips") + " " +
+                                  " ".join(self.allowed(c) for c in config["clients"].values())))  # Also of clients that are switched off.
             address = next((str(h) for h in own.network.hosts() if h != own.ip and str(h) not in used), None)
             if address is None:
                 raise Refused(409, "Dải VPN đã hết địa chỉ")
@@ -117,6 +210,7 @@ class Peers:
             try:
                 self.save_conf(text.rstrip() + "\n\n# %s\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32\n" % (name, key, address))
                 config["clients"][name] = {"public_key": key, "listen_port": port, "token_sha256": token_hash(token), "address": address, "agent": agent, "app": app}
+                config["clients"][name].update(limits or {})
                 if private:  # Phones only, so that their QR code can be shown again.
                     config["clients"][name]["private_key"] = private
                 files.save(self.app.config_path, config)
@@ -142,6 +236,8 @@ class Peers:
                 raise Refused(404, "Không có client này")
             if client.get("agent"):
                 raise Refused(409, "Máy này dùng chương trình đã cài. Muốn cài lại: xóa rồi thêm mới")
+            if not self.active(client):
+                raise Refused(409, "Máy này đang bị khóa, hết hạn hoặc hết dung lượng. Mở lại trước rồi cấp QR mới")
             old = client["public_key"]
             allowed = next((s["address"] for s in self.status() if s["name"] == name), "")
             own = ipaddress.ip_interface(re.search(r"(?m)^\s*Address\s*=\s*([0-9.]+/[0-9]+)", text).group(1))
@@ -193,7 +289,9 @@ class Peers:
             key = client["public_key"]
             received, sent = (int(n) for n in fields["transfer"].get(key, "0 0").split())
             endpoint = fields["endpoints"].get(key, "(none)")
-            result.append({"name": name, "address": fields["allowed-ips"].get(key, ""), "missing": key not in fields["allowed-ips"],
+            result.append({"name": name, "address": fields["allowed-ips"].get(key, "") or self.allowed(client), "active": self.active(client),
+                           "blocked": bool(client.get("blocked")), "until": client.get("until", 0), "quota": client.get("quota", 0),
+                           "spent": bool(client.get("spent")), "used": self.usage.get(name, {}).get("used", 0), "missing": key not in fields["allowed-ips"],
                            "endpoint": "" if endpoint == "(none)" else endpoint, "port": client["listen_port"], "agent": bool(client.get("agent")), "app": bool(client.get("app")),
                            "handshake": int(fields["latest-handshakes"].get(key, 0)), "rx": received, "tx": sent})
         return result

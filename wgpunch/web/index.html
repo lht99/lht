@@ -77,6 +77,7 @@
         <label for="domain">Tên miền cho gateway mới</label>
         <input id="domain" placeholder="vd: gw2.example.com" autocomplete="off" disabled required>
         </div>
+        <div id="limits"></div>
         <button>Tạo</button>
         <p class="error" role="alert"></p>
       </form>
@@ -117,6 +118,36 @@
         <p class="note" role="status"></p>
       </form>
     </section>
+    <section>
+      <h2>Sao lưu và khôi phục</h2>
+      <p>File gồm khóa của gateway, danh sách máy và cấu hình, được mã hóa bằng mật khẩu bạn đặt. Không gồm tài khoản đăng nhập trang này.</p>
+      <form id="backup">
+        <fieldset>
+          <legend>Việc cần làm</legend>
+          <label><input type="radio" name="job" value="backup" checked> Tải bản sao lưu</label>
+          <label><input type="radio" name="job" value="restore"> Khôi phục từ file</label>
+        </fieldset>
+        <div id="backupFile" hidden>
+        <label for="file">File sao lưu (.lht)</label>
+        <input id="file" type="file" accept=".lht">
+        </div>
+        <label for="phrase">Mật khẩu của file (từ 10 ký tự)</label>
+        <input id="phrase" type="password" minlength="10" maxlength="200" autocomplete="off" required>
+        <div id="backupAgain">
+        <label for="phrase2">Nhập lại mật khẩu của file</label>
+        <input id="phrase2" type="password" autocomplete="off">
+        </div>
+        <label for="backupPassword">Mật khẩu đăng nhập trang này</label>
+        <input id="backupPassword" type="password" autocomplete="current-password" required>
+        <div id="backupOtp" hidden>
+        <label for="otp3">Mã OTP (6 số trong ứng dụng)</label>
+        <input id="otp3" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+        </div>
+        <button id="backupGo">Tải bản sao lưu</button>
+        <p class="note" role="status"></p>
+      </form>
+      <p class="muted">Quên mật khẩu của file thì không mở lại được. Khôi phục sẽ thay toàn bộ máy đang có trên gateway này.</p>
+    </section>
     <section id="otpBox">
       <h2>Mã OTP khi đăng nhập</h2>
       <p id="otpState"></p>
@@ -154,4 +185,5 @@
     <section><button id="logout" class="plain">Đăng xuất</button></section>
   </div>
 </main>
+<script src="/punch/-/common.js"></script>
 <script src="/app.js"></script>

@@ -1,6 +1,5 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 let timer, otpOn = false, opened = null;  // opened: the client whose details are shown, {name, box}
 
 async function call(path, data = {}) {
@@ -42,7 +41,7 @@ async function refresh() {
   try {
     const s = await call("status");
     $("problem").textContent = "";
-    otpOn = s.otp; $("changeOtp").hidden = !otpOn;
+    otpOn = s.otp; $("changeOtp").hidden = $("backupOtp").hidden = !otpOn;
     if (!$("user2").value) $("user2").value = s.username;
     $("server").textContent = `${s.interface} · ${s.endpoint}`;
     const items = s.clients.map((c) => {
@@ -50,9 +49,10 @@ async function refresh() {
       const li = el("li"), title = el("button", c.name, "name"), state = el("p");
       title.type = "button"; title.dataset.name = c.name; title.setAttribute("aria-expanded", open);
       title.onclick = () => { opened = open ? null : { name: c.name, box: details(c) }; refresh(); };
-      state.append(el("span", c.missing ? "Không có trong WireGuard" : on ? "Đang kết nối" : "Mất kết nối", on ? "on" : "muted"));
+      state.append(el("span", c.blocked ? "Tạm khóa" : c.spent ? "Hết dung lượng" : !c.active ? "Hết hạn" : c.missing ? "Không có trong WireGuard" : on ? "Đang kết nối" : "Mất kết nối", on ? "on" : "muted"));
       if (c.handshake) state.append(el("span", ` · bắt tay ${ago(age)}`, "muted"));
-      li.append(title, state, el("p", [c.address, c.endpoint || "chưa có địa chỉ", `nhận ${size(c.rx)}, gửi ${size(c.tx)}`].filter(Boolean).join(" · "), "muted"));
+      if (c.until && c.active) state.append(el("span", ` · hạn ${new Date(c.until * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}`, "muted"));
+      li.append(title, state, el("p", [c.address, c.endpoint || "chưa có địa chỉ", `đã dùng ${size(c.used)}${c.quota ? ` / ${size(c.quota)}` : ""}`].filter(Boolean).join(" · "), "muted"));
       if (open) li.append(opened.box);
       return li;
     });
@@ -63,7 +63,7 @@ async function refresh() {
   } catch (e) { $("problem").textContent = e.message; return false; }
 }
 
-function image(alt, svg) { const img = el("img"); img.alt = alt; img.src = "data:image/svg+xml," + encodeURIComponent(svg); return img; }
+
 
 function action(text, cls, work) {
   const button = el("button", text, cls);
@@ -76,31 +76,57 @@ function action(text, cls, work) {
   return button;
 }
 
-function save(blob, name) {
-  const link = el("a"), url = URL.createObjectURL(blob);
-  link.href = url; link.download = name; document.body.append(link); link.click(); link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+const localTime = (ms) => { const d = new Date(ms); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+const GB = 1024 ** 3;
+
+// Last day and volume, for a new client and for one that exists. id keeps the labels apart.
+function limitFields(id, until, quota) {
+  const box = el("div"), day = el("input"), dayLabel = el("label", "Hạn dùng (để trống: không hạn)"), quick = el("div", "", "buttons quick"), volume = el("input"), volumeLabel = el("label", "Dung lượng tối đa, GB (để trống: không giới hạn)");
+  day.type = "datetime-local"; day.id = "until-" + id; dayLabel.htmlFor = day.id; if (until) day.value = localTime(until * 1000);
+  volume.type = "number"; volume.min = "0.1"; volume.step = "any"; volume.id = "quota-" + id; volumeLabel.htmlFor = volume.id; if (quota) volume.value = Number((quota / GB).toFixed(2));
+  for (const n of [1, 3, 7, 30, 0]) {
+    const b = el("button", n ? `${n} ngày` : "Không hạn", "plain");
+    b.type = "button"; b.onclick = () => { day.value = n ? localTime(Date.now() + n * 86400000) : ""; };
+    quick.append(b);
+  }
+  box.append(dayLabel, day, quick, volumeLabel, volume);
+  return {
+    box,
+    values: () => ({ until: day.value ? Math.floor(new Date(day.value) / 1000) : 0, quota: volume.value ? Math.round(Number(volume.value) * GB) : 0 }),
+    clear: () => { day.value = volume.value = ""; },
+  };
 }
 
-async function savePicture(img, name) {
-  await img.decode();
-  const canvas = el("canvas"), size = 1024;
-  canvas.width = canvas.height = size;
-  const paper = canvas.getContext("2d");
-  paper.imageSmoothingEnabled = false; paper.fillStyle = "#fff"; paper.fillRect(0, 0, size, size); paper.drawImage(img, 0, 0, size, size);
-  const blob = await new Promise((done) => canvas.toBlob(done, "image/png"));
-  if (!blob) throw new Error("Trình duyệt không tạo được ảnh. Hãy chụp màn hình mã QR.");
-  save(blob, name);
+// A client that is switched off keeps its key, address and settings.
+function accessForm(c) {
+  const form = el("form"), check = el("input"), label = el("label", "", "check"), fields = limitFields(c.name, c.until, c.quota), zero = el("input"), zeroLabel = el("label", "", "check"), note = el("p", "", "note");
+  check.type = zero.type = "checkbox"; check.checked = c.blocked; label.append(check, " Tạm khóa máy này");
+  zeroLabel.append(zero, " Đếm lại dung lượng từ 0"); note.setAttribute("role", "status");
+  form.append(el("h3", "Quyền kết nối"), label, fields.box, zeroLabel, el("button", "Lưu"), note);
+  form.onsubmit = (event) => submit(event, async () => {
+    const limits = fields.values();
+    await call("access", { name: c.name, blocked: check.checked, reset: zero.checked, ...limits });
+    zero.checked = false; refresh();
+    return check.checked ? "Đã khóa, máy mất VPN ngay." : limits.until || limits.quota ? "Đã lưu. Chạm giới hạn thì máy tự bị ngắt." : "Đã lưu, máy không bị giới hạn.";
+  });
+  return form;
 }
 
-// The QR code of WireGuard with its downloads, drawn on request.
-function wireguard(r) {
-  const box = el("div"), img = image(`Mã QR WireGuard của ${r.name}`, r.qr), row = el("div", "", "buttons"), more = el("details");
-  row.append(action("Tải ảnh QR", "plain", () => savePicture(img, `wireguard-${r.name}.png`)),
-    action("Tải file .conf", "plain", () => save(new Blob([r.conf], { type: "application/octet-stream" }), `${r.name.slice(0, 15)}.conf`)));
-  more.append(el("summary", "Xem cấu hình dạng chữ"), el("pre", r.conf));
-  box.append(el("p", "Quét bằng ứng dụng WireGuard: + → Scan from QR code. Mã chứa khóa bí mật, đừng gửi cho người khác.", "muted"), img, row, more);
-  return box;
+// A sign-in for somebody else, who then sees only this client.
+function shareForm(c) {
+  const form = el("form"), user = el("input"), label = el("label", "Tên đăng nhập cho người nhận"), note = el("p", "", "note"), out = el("div"), row = el("div", "", "buttons"), make = el("button");
+  user.id = "share-" + c.name; label.htmlFor = user.id; user.value = c.share || c.name; user.autocomplete = "off"; user.autocapitalize = "none"; user.required = true; note.setAttribute("role", "status");
+  const off = action("Ngừng chia sẻ", "danger", async () => { await call("unshare", { name: c.name }); c.share = ""; out.replaceChildren(); draw(); note.className = "note"; note.textContent = "Đã ngừng. Máy vẫn kết nối được; muốn ngắt hẳn thì tạm khóa hoặc cấp QR mới."; });
+  const draw = () => { make.textContent = c.share ? "Đổi mật khẩu chia sẻ" : "Tạo tài khoản chia sẻ"; off.hidden = !c.share; };
+  row.append(make, off); draw();
+  form.append(el("h3", "Chia sẻ"), el("p", "Người nhận đăng nhập ở trang riêng, chỉ thấy QR và link punch của máy này. Nên đặt hạn dùng ở trên.", "muted"), label, user, row, note, out);
+  form.onsubmit = (event) => submit(event, async () => {
+    const r = await call("share", { name: c.name, user: user.value.trim() });
+    c.share = r.user; draw();
+    out.replaceChildren(copyable("Gửi cho người nhận", "Mật khẩu chỉ hiện lần này.", `${r.url}\nTên đăng nhập: ${r.user}\nMật khẩu: ${r.password}`));
+    return "Đã tạo.";
+  });
+  return form;
 }
 
 function details(c) {
@@ -136,6 +162,8 @@ function details(c) {
     });
     box.append(form);
   }
+  box.append(accessForm(c));
+  if (c.qr) box.append(shareForm(c));
   buttons.append(action("Xóa", "danger", async () => {
     if (!confirm(`Xóa ${c.name}? Máy này sẽ mất VPN ngay và phải cài lại nếu muốn dùng tiếp.`)) return;
     await call("remove", { name: c.name }); opened = null; await refresh();
@@ -190,6 +218,54 @@ $("synology").ontoggle = async () => {
     $("fwUdp").textContent = f.udp; $("fwSubnet").textContent = f.subnet; $("fwMask").textContent = f.mask;
   } catch (e) { $("problem").textContent = e.message; }
 };
+
+// The file is encrypted and opened here: its password never leaves this browser.
+const b64 = (bytes) => { let t = ""; for (const b of new Uint8Array(bytes)) t += String.fromCharCode(b); return btoa(t); };
+const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+async function fileKey(phrase, salt, rounds, use) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(phrase), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: rounds }, base, { name: "AES-GCM", length: 256 }, false, [use]);
+}
+async function seal(phrase, data) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), rounds = 600000;
+  const secret = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await fileKey(phrase, salt, rounds, "encrypt"), new TextEncoder().encode(JSON.stringify(data)));
+  return JSON.stringify({ format: "lhtunnel-backup", version: 1, rounds, salt: b64(salt), iv: b64(iv), data: b64(secret) });
+}
+async function unseal(phrase, text) {
+  let box;
+  try { box = JSON.parse(text); } catch { /* Said below. */ }
+  if (box?.format !== "lhtunnel-backup" || box.version !== 1 || !(box.rounds >= 100000 && box.rounds <= 5000000)) throw new Error("Đây không phải file sao lưu của LHTunnel.");
+  try {
+    const open = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.iv) }, await fileKey(phrase, unb64(box.salt), box.rounds, "decrypt"), unb64(box.data));
+    return JSON.parse(new TextDecoder().decode(open));
+  } catch { throw new Error("Sai mật khẩu của file, hoặc file bị hỏng."); }
+}
+
+const restoring = () => $("backup").elements.job.value === "restore";
+$("backup").onchange = () => {
+  $("backupFile").hidden = !restoring(); $("backupAgain").hidden = restoring();
+  $("backupGo").textContent = restoring() ? "Khôi phục" : "Tải bản sao lưu";
+};
+$("backup").onsubmit = (event) => submit(event, async () => {
+  const phrase = $("phrase").value, login = { password: $("backupPassword").value, otp: $("otp3").value };
+  $("otp3").value = "";
+  if (!restoring()) {
+    if (phrase !== $("phrase2").value) throw new Error("Hai lần nhập mật khẩu của file không giống nhau.");
+    const text = await seal(phrase, await call("backup", login)), day = new Date().toISOString().slice(0, 10);
+    save(new Blob([text], { type: "application/octet-stream" }), `lhtunnel-${location.hostname}-${day}.lht`);
+    event.target.reset(); event.target.onchange();
+    return "Đã tải bản sao lưu. Giữ file và mật khẩu của nó ở hai nơi khác nhau.";
+  }
+  const file = $("file").files[0];
+  if (!file) throw new Error("Hãy chọn file sao lưu.");
+  const data = await unseal(phrase, await file.text()), count = Object.keys(data.clients || {}).length;
+  if (!confirm(`Khôi phục ${count} máy? Toàn bộ máy đang có trên gateway này sẽ bị thay thế, và VPN ngắt trong giây lát.`)) return "";
+  await call("restore", { ...login, data });
+  event.target.reset(); event.target.onchange();
+  clearInterval(timer);
+  setTimeout(() => location.reload(), 20000);
+  return `Đã khôi phục ${count} máy. Gateway đang khởi động lại, trang tự tải lại sau 20 giây.`;
+});
 
 function drawOtp() {
   $("otpState").textContent = otpOn ? "Đang bật: đăng nhập cần thêm mã trong ứng dụng." : "Đang tắt. Bật lên thì người biết mật khẩu cũng không vào được nếu không có điện thoại của bạn.";
@@ -249,6 +325,9 @@ $("login").querySelector("form").onsubmit = async (event) => {
 
 $("logout").onclick = async () => { try { await call("logout"); } catch { /* The session is gone already. */ } show(false); };
 
+const newLimits = limitFields("new", 0, 0);
+$("limits").append(newLimits.box);
+
 const ABOUT = {
   phone: "Quét QR bằng ứng dụng WireGuard, đi Internet qua gateway này.",
   client: "Máy chỉ kết nối tới gateway này và đi Internet qua nó, không chia sẻ mạng của mình.",
@@ -258,7 +337,7 @@ const ABOUT = {
 function kindChanged() {
   const kind = $("add").elements.kind.value, gateway = kind === "gateway";
   $("about").textContent = ABOUT[kind];
-  $("forName").hidden = $("name").disabled = gateway;
+  $("forName").hidden = $("name").disabled = $("limits").hidden = gateway;
   $("forDomain").hidden = $("domain").disabled = !gateway;
 }
 $("add").onchange = kindChanged;
@@ -270,9 +349,9 @@ $("add").onsubmit = async (event) => {
   const name = $("name").value.trim(), kind = form.elements.kind.value;
   error.textContent = ""; button.disabled = true;
   try {
-    if (kind === "phone") phoneResult(await call("phone", { name }));
-    else exported(await call("link", kind === "client" ? { name, mode: kind } : { mode: kind, domain: $("domain").value }));
-    $("name").value = ""; await refresh();
+    if (kind === "phone") phoneResult(await call("phone", { name, ...newLimits.values() }));
+    else exported(await call("link", kind === "client" ? { name, mode: kind, ...newLimits.values() } : { mode: kind, domain: $("domain").value }));
+    $("name").value = ""; newLimits.clear(); await refresh();
   } catch (e) { error.textContent = e.message; }
   button.disabled = false;
 };

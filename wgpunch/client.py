@@ -75,7 +75,7 @@ class Agent:
 
     def leave(self):
         """Removed on the gateway: without this the machine would send everything into a dead tunnel."""
-        self.removed, self.note = True, "Máy này đã bị xóa trên gateway nên VPN đã tắt, mạng dùng như bình thường. Muốn dùng lại: gỡ rồi cài bằng link mới."
+        self.removed, self.note = True, "Máy này đã bị xóa, tạm khóa hoặc hết hạn trên gateway nên VPN đã tắt, mạng dùng như bình thường. Được mở khóa thì tự nối lại; bị xóa thì gỡ rồi cài bằng link mới."
         log.error("%s", self.note)
         self.system.down()
 

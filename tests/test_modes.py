@@ -104,6 +104,24 @@ class LinuxTest(unittest.TestCase):
         self.assertEqual(machine.routing, [])
         self.assertEqual(machine.commands[-1], "ip link del dev wg88")
 
+    def test_start_after_a_restore(self):
+        from wgpunch import backup
+        with tempfile.TemporaryDirectory() as folder:
+            path, conf, calls = folder + "/server.json", [], []
+            files.save(path, {"a": 1, "restored": True})
+            files.save(path + backup.BEFORE, {"config": {"a": 0}, "conf": "OLD"})
+            backup.finish(path, files.load(path), conf.append, lambda: calls.append(1))
+            self.assertEqual((files.load(path), calls, conf), ({"a": 1}, [1], []))
+            backup.finish(path, files.load(path), conf.append, lambda: calls.append(2))
+            self.assertEqual(calls, [1])
+
+            def fails():
+                raise WgError("no")
+            files.save(path, {"a": 1, "restored": True})
+            with self.assertRaises(SystemExit) as end:
+                backup.finish(path, files.load(path), conf.append, fails)
+            self.assertEqual((end.exception.code, files.load(path), conf), (3, {"a": 0}, ["OLD"]))
+
     def test_running_gateway_is_renamed(self):
         machine, links = self.machine(), {"wg88"}
         plain = machine.call

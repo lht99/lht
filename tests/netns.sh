@@ -17,6 +17,7 @@ finish() {
         for n in cli gw; do echo "-- $n"; on $n wg show all endpoints || true; on $n wg show all latest-handshakes || true; on $n ip rule || true; done
         on gw iptables -S || true
     fi
+    pkill -f 'wgpunch.start' 2>/dev/null || true
     kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true
     for n in $NS; do ip netns del $n 2>/dev/null || true; done
     rm -rf "$W" /etc/netns/cli; exit $code
@@ -48,14 +49,20 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$HOSTNAME_" -addext
 export SSL_CERT_FILE=$W/cert
 
 step "Gateway"
-on gw env STATE_DIR="$W/gw" DOMAIN=$HOSTNAME_ ENDPOINT=1.1.1.1:51888 bash -c 'mkdir -p "$STATE_DIR"; exec python3 -m wgpunch.start' > "$W/gw.log" 2>&1 &
+gateway() {  # As Docker does it: started again after exit code 3.
+    on gw env STATE_DIR="$W/$1" DOMAIN=$HOSTNAME_ ENDPOINT=1.1.1.1:51888 bash -c 'mkdir -p "$STATE_DIR"; while :; do python3 -m wgpunch.start; [ $? = 3 ] || exit; done' > "$W/$1.log" 2>&1 &
+}
+gateway gw
 on gw python3 tests/cloud.py back "$W/tunnel" 3344 > "$W/back.log" 2>&1 &
 on inet python3 tests/cloud.py front 9.9.9.9 "$W/cert" "$W/key" "$W/tunnel" > "$W/front.log" 2>&1 &
 ask() { on cli curl -4sS --fail-with-body -m 15 --cacert "$W/cert" -b "$W/jar" -c "$W/jar" -H "Origin: $URL" -d "$2" "$URL$1"; }
 get() { python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
 until_ok 30 on cli curl -4sf -m 3 --cacert "$W/cert" $URL/healthz
-CODE=$(sed -n 's/^Mã cài đặt: //p' "$W/gw.log")
-ask /api/create-password "{\"username\":\"admin\",\"code\":\"$CODE\",\"password\":\"only for this test\"}"; echo
+account() {
+    local code; code=$(sed -n 's/^Mã cài đặt: //p' "$W/$1.log" | tail -1)
+    ask /api/create-password "{\"username\":\"admin\",\"code\":\"$code\",\"password\":\"only for this test\"}"; echo
+}
+account gw
 [ "$(on cli curl -4s --cacert "$W/cert" $URL/ip | get ip)" = 8.8.4.4 ]
 
 step "Client: enrol, punch, everything through the gateway"
@@ -104,5 +111,54 @@ until_ok 40 on cli ping -c1 -W1 10.88.88.1
 on cli ping -c2 -W2 9.9.9.9 >/dev/null
 ask /punch/-/where '{"name":"phone"}' | tee "$W/where"; echo
 [ "$(get vpn < "$W/where")" = True ] && [ "$(get connected < "$W/where")" = True ]
-on cli wg-quick down "$W/phone.conf" 2>/dev/null
+phone_down() { on cli wg-quick down "$W/phone.conf" 2>/dev/null; }
+phone_up() {
+    sleep 31  # A client that was heard a moment ago is not called.
+    ask /punch/-/phone "{\"name\":\"phone\",\"code\":\"$CODE\"}" >/dev/null || return 1
+    on cli wg-quick up "$W/phone.conf" 2>/dev/null
+    until_ok 40 on cli ping -c1 -W1 10.88.88.1
+}
+phone_down
+
+step "A blocked phone gets no handshake; then it may connect again"
+ask /api/login '{"username":"admin","password":"only for this test"}'; echo
+ask /api/access '{"name":"phone","blocked":true,"until":0}'; echo
+if on gw wg show lht peers | grep -q .; then echo "still a peer"; exit 1; fi
+if ask /punch/-/phone '{"name":"phone"}'; then echo "called although blocked"; exit 1; fi
+on cli wg-quick up "$W/phone.conf" 2>/dev/null
+sleep 8
+[ "$(on cli wg show phone latest-handshakes | awk '{ print $2 }')" = 0 ]
+phone_down
+ask /api/access '{"name":"phone","blocked":false,"until":0,"quota":3000000}'; echo
+phone_up
+
+step "Over its volume: cut off within seconds"
+on cli curl -4s --cacert "$W/cert" -o /dev/null $URL/healthz
+on cli ping -q -f -c 1500 -s 1200 10.88.88.1 >/dev/null || true
+until_ok 40 bash -c "! ip netns exec gw wg show lht peers | grep -q ."
+phone_down
+[ "$(ask /api/status '{}' | python3 -c 'import json,sys; print(next(c["spent"] for c in json.load(sys.stdin)["clients"] if c["name"] == "phone"))')" = True ]
+ask /api/access '{"name":"phone","blocked":false,"until":0,"quota":0,"reset":true}'; echo
+
+step "Backup, a new gateway, restore: the phone connects without a new QR code"
+ask /api/backup '{"password":"only for this test"}' > "$W/backup.json"
+KEY=$(on gw wg show lht public-key)
+pkill -f 'wgpunch.start' || true
+sleep 1
+on gw ip link del lht
+rm "$W/jar"; gateway gw2
+until_ok 30 on cli curl -4sf -m 3 --cacert "$W/cert" $URL/healthz
+[ "$(on gw wg show lht public-key)" != "$KEY" ]
+account gw2
+python3 - "$W" <<'PY'
+import json, sys
+folder = sys.argv[1]
+json.dump({"password": "only for this test", "data": json.load(open(folder + "/backup.json"))}, open(folder + "/restore.json", "w"))
+PY
+ask /api/restore "@$W/restore.json"; echo
+until_ok 30 bash -c "[ \"\$(ip netns exec gw wg show lht public-key 2>/dev/null)\" = '$KEY' ]"
+until_ok 30 on cli curl -4sf -m 3 --cacert "$W/cert" $URL/healthz
+phone_up
+on cli ping -c2 -W2 9.9.9.9 >/dev/null
+phone_down
 echo "ALL GOOD"

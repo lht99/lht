@@ -13,7 +13,7 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1])]
 import keep
 import wg_forward
 import win
-from wgpunch import files, gateway
+from wgpunch import backup, files, gateway
 from wgpunch.http import ApiError, public_ip
 from wgpunch.server import serve
 from wgpunch.web import new_setup_code
@@ -93,6 +93,13 @@ def run_gateway(state, setup):
         (state / "first-code.txt").write_text(code, encoding="ascii")
         print("Tạo mật khẩu quản trị tại: %s/#ma=%s" % (config["url"], code), flush=True)
     name, network = config["interface"], gateway.network_of(keep.read_tunnel(path))
+
+    def bring_up():
+        for action in ("down", "up"):
+            problem = win.quick(action, path)
+            if problem:
+                raise WgError(problem)
+    backup.finish(str(config_path), config, lambda old: keep.write_tunnel(path, old), bring_up)
     if name not in win.running():
         reason = win.quick("up", path)
         if reason:

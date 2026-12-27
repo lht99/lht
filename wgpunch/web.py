@@ -22,7 +22,8 @@ TRIES, TRY_SECONDS = 5, 15 * 60
 GUESSES = 30  # Wrong setup codes or one-time codes from all addresses together, in the same time: these are short.
 PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
          "/guide": ("guide.html", "text/html"), "/ip": ("ip.html", "text/html"), "/my-ip": ("ip.html", "text/html"), "/ip.js": ("ip.js", "text/javascript"),
-         "/punch": ("phone.html", "text/html"), "/phone.js": ("phone.js", "text/javascript")}
+         "/punch": ("phone.html", "text/html"), "/phone.js": ("phone.js", "text/javascript"),
+         "/share": ("share.html", "text/html"), "/share.js": ("share.js", "text/javascript"), "/common.js": ("common.js", "text/javascript")}
 ROOT = os.path.dirname(HERE)
 PARTS = ("wgpunch", "deploy", "windows", "Dockerfile", ".dockerignore", "compose.yml", "healthcheck.py", "docker.sh", "README.md", "HUONG-DAN-DOCKER.md", "VERSION", "LICENSE", "release.sh", ".gitignore", ".gitattributes")
 SCRIPTS = {"windows.ps1", "docker.sh", "linux.sh"}
@@ -249,7 +250,7 @@ class Web:
 
     # Install links
 
-    def new_link(self, name, mode, domain):
+    def new_link(self, name, mode, domain, limits=None):
         """Mode client: a machine that uses this gateway. Mode gateway: another gateway with its own hostname."""
         if mode == "client":
             self.peers.check_name(name)
@@ -267,9 +268,9 @@ class Web:
         code = secrets.token_urlsafe(24)
         with self.lock:
             self._clean()
-            for old in [k for k, value in self.links.items() if value[1:] == (name, mode, domain)]:
+            for old in [k for k, value in self.links.items() if value[1:4] == (name, mode, domain)]:
                 del self.links[old]
-            self.links[token_hash(code)] = (time.monotonic() + LINK_SECONDS, name, mode, domain)
+            self.links[token_hash(code)] = (time.monotonic() + LINK_SECONDS, name, mode, domain, limits)
         base = "%s/punch/-/i/%s" % (self.app.config()["url"], code)
         answer = {"mode": mode, "name": name or domain, "minutes": LINK_SECONDS // 60,
                   "windows": "irm %s/windows.ps1 | iex" % base, "windows_file": "/punch/-/i/%s/LHT-Windows-%s.zip" % (code, mode),
@@ -307,18 +308,21 @@ class Web:
         if entry is None or entry[2] != "client":
             raise Refused(404, "Link cài đã dùng hoặc hết hạn; hãy tạo link mới")
         try:
-            return self.peers.add(entry[1], key, agent=True, app=app is True)
+            return self.peers.add(entry[1], key, agent=True, app=app is True, limits=entry[4])
         except Exception:
             with self.lock:
                 self.links[token_hash(code)] = entry
             raise
 
-    def phone(self, name, again=False):
+    def phone(self, name, again=False, limits=None):
         """Phones have no agent: the key is made here and kept, so that the QR code can be shown at any time."""
         if not again:
             self.peers.check_name(name)
         private, public = self.peers.wg.new_keys()
-        (self.peers.replace_key if again else self.peers.add)(name, public, private=private)
+        if again:
+            self.peers.replace_key(name, public, private=private)
+        else:
+            self.peers.add(name, public, private=private, limits=limits)
         return self.show(name)
 
     def show(self, name):
@@ -327,6 +331,51 @@ class Web:
         settings = self.settings(name)
         conf = wireguard_conf(client, private, settings["internet"], settings["dns"])
         return {"name": name, "conf": conf, "qr": self.draw(conf), "link": "%s#%s" % (self.punch_link(client["address"]), self.peers.punch_code(name))}
+
+    def share(self, name, user):
+        """A sign-in for somebody else that shows this one client and nothing more. The password is told once."""
+        user, client = self.clean_username(user), self.peers.lookup(name)
+        if not client.get("private_key"):
+            raise Refused(409, "Chỉ chia sẻ được máy có QR lưu sẵn. Bấm Cấp QR mới trước")
+        password = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(12))
+        stored = password_hash(password)
+        with self.peers.lock:
+            config = files.load(self.app.config_path)
+            taken = [n for n, c in config["clients"].items() if n != name and c.get("share", {}).get("user", "").lower() == user.lower()]
+            if taken or user.lower() == self.username().lower():
+                raise Refused(409, "Tên đăng nhập này đã dùng")
+            config["clients"][name]["share"] = {"user": user, "password": stored}
+            files.save(self.app.config_path, config)
+        return {"url": self.app.config()["url"] + "/punch/-/share", "user": user, "password": password}
+
+    def unshare(self, name):
+        self.peers.lookup(name)
+        with self.peers.lock:
+            config = files.load(self.app.config_path)
+            config["clients"][name].pop("share", None)
+            files.save(self.app.config_path, config)
+
+    def guest(self, ip, user, password):
+        """The QR code and punch link of a shared client."""
+        key = "share " + ip
+        with self.lock:
+            self._clean()
+            _, count = self.failures.get(key, (0, 0))
+            if count >= TRIES:
+                raise Refused(429, "Sai quá nhiều lần, thử lại sau 15 phút")
+            self.failures[key] = (time.monotonic() + TRY_SECONDS, count + 1)
+        user = user.strip().lower() if isinstance(user, str) else ""
+        name, client = next(((n, c) for n, c in self.app.config()["clients"].items() if user and c.get("share", {}).get("user", "").lower() == user), (None, {}))
+        stored = client.get("share", {}).get("password") or "00" * 16 + "$" + "0" * 128  # The same time for a wrong name.
+        with self.hashing:
+            good = isinstance(password, str) and hmac.compare_digest(password_hash(password, stored.split("$")[0]), stored)
+        if not good or name is None:
+            raise Refused(403, "Sai tên đăng nhập hoặc mật khẩu")
+        with self.lock:
+            self.failures.pop(key, None)
+        if not self.peers.active(client):
+            raise Refused(403, "Tài khoản này đã hết hạn, hết dung lượng hoặc đang bị tạm khóa")
+        return dict(self.show(name), until=client.get("until", 0), quota=client.get("quota", 0), used=self.peers.usage.get(name, {}).get("used", 0))
 
     def punch_link(self, address):
         return "%s/punch/%s" % (self.app.config()["url"], address.split(",")[0].split("/")[0].rpartition(".")[2])
@@ -393,20 +442,29 @@ class Web:
             for client in clients:
                 own = self.settings(client["name"])
                 client.update(internet=own["internet"], dns=own["dns"])
-                client["punch"] = None if client["agent"] or client["missing"] else self.punch_link(client["address"])
+                client["punch"] = None if client["agent"] or not client["address"] else self.punch_link(client["address"])
                 client["qr"] = bool(config["clients"].get(client["name"], {}).get("private_key"))
+                client["share"] = config["clients"].get(client["name"], {}).get("share", {}).get("user", "")
                 client["code"] = self.peers.punch_code(client["name"]) if client["punch"] else None
             return {"interface": config["interface"], "endpoint": config["endpoint"], "username": self.username(), "otp": bool(config.get("otp_secret")), "now": int(time.time()), "clients": clients}
         if path == "/api/otp-new":
             return self.otp_start()
         if path == "/api/link":
-            return self.new_link(data.get("name"), data.get("mode", "client"), data.get("domain"))
+            return self.new_link(data.get("name"), data.get("mode", "client"), data.get("domain"), self.peers.limits(data.get("until", 0), data.get("quota", 0)))
         if path == "/api/phone":
-            return self.phone(data.get("name"))
+            return self.phone(data.get("name"), limits=self.peers.limits(data.get("until", 0), data.get("quota", 0)))
         if path == "/api/client":
             return self.save_client(data.get("name"), data.get("internet"), data.get("dns"))
         if path == "/api/qr":
             return self.show(data.get("name"))
+        if path == "/api/access":
+            self.peers.access(data.get("name"), data.get("blocked"), data.get("until"), data.get("quota", 0), data.get("reset"))
+            return {"ok": True}
+        if path == "/api/share":
+            return self.share(data.get("name"), data.get("user"))
+        if path == "/api/unshare":
+            self.unshare(data.get("name"))
+            return {"ok": True}
         if path == "/api/new-code":
             self.peers.lookup(data.get("name"))
             return {"code": self.peers.punch_code(data["name"], new=True)}
