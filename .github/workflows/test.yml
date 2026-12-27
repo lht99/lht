@@ -22,6 +22,8 @@ jobs:
       - name: Real WireGuard, gateway and client each behind a NAT
         run: |
           sudo apt-get update -q && sudo apt-get install -yq wireguard-tools iptables
+          # Ubuntu only lets wg-quick read /etc/wireguard; the test keeps its files elsewhere. A container is not affected.
+          for f in /etc/apparmor.d/*wg-quick*; do [ ! -e "$f" ] || sudo apparmor_parser -R "$f"; done
           sudo bash tests/netns.sh > punch.txt 2>&1 || FAILED=1
           cat punch.txt
           if [ -n "$FAILED" ]; then  # Shown on the page of the run, also without signing in.
