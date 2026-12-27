@@ -72,10 +72,9 @@ function action(text, cls, work) {
 function details(c) {
   const box = el("div", "", "details"), buttons = el("div", "", "buttons");
   if (c.punch) {
-    const qr = el("div"), open = el("a", "Mở trang punch", "button");
+    const open = el("a", "Mở trang punch", "button");
     open.href = new URL(c.punch).pathname;
-    box.append(copyable("Link punch", "Mở trên máy này trước khi bật WireGuard.", c.punch), qr);
-    call("punch-qr", { name: c.name }).then((r) => qr.append(image("Mã QR của link punch", r.qr)), (e) => qr.append(el("p", e.message, "error")));
+    box.append(copyable("Link punch", "Mở trên máy này trước khi bật WireGuard.", c.punch));
     buttons.append(open, action("Cấp QR mới", "plain", async () => {
       if (!confirm(`Cấp mã QR WireGuard mới cho ${c.name}? Máy đang dùng mã cũ sẽ mất VPN và phải quét lại.`)) return;
       phoneResult(await call("new-qr", { name: c.name }));
@@ -130,10 +129,8 @@ function exported(r) {
 function phoneResult(r) {
   const more = el("details");
   more.append(el("summary", "Không quét được mã?"), copyable("Cấu hình WireGuard", "Lưu thành file .conf rồi nhập vào ứng dụng.", r.conf));
-  $("result").replaceChildren(el("p", `Quét cả hai mã cho ${r.name}. Mã 1 chứa khóa bí mật và chỉ hiện lần này.`),
-    el("h3", "1. Quét bằng ứng dụng WireGuard"), el("p", "Bấm + → Scan from QR code.", "muted"), image("Mã QR cấu hình WireGuard", r.qr),
-    el("h3", "2. Quét bằng camera"), el("p", "Mở trang punch, lưu vào màn hình chính. Mở trang này trước mỗi lần bật WireGuard.", "muted"), image("Mã QR của link punch", r.link_qr),
-    copyable("Link punch", "Dùng khi không quét được mã 2.", r.link), more);
+  $("result").replaceChildren(el("p", `Quét mã cho ${r.name} bằng ứng dụng WireGuard: bấm + → Scan from QR code. Mã chứa khóa bí mật và chỉ hiện lần này.`),
+    image("Mã QR cấu hình WireGuard", r.qr), copyable("Link punch", "Mở trên điện thoại trước mỗi lần bật WireGuard. Nên lưu vào màn hình chính.", r.link), more);
 }
 
 async function loadSettings() {

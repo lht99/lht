@@ -232,8 +232,7 @@ class Web:
         client = (self.peers.replace_key if again else self.peers.add)(name, public)
         settings = self.settings(name)
         conf = wireguard_conf(client, private, settings["internet"], settings["dns"])
-        link = self.punch_link(client["address"])
-        return {"name": name, "conf": conf, "qr": self.draw(conf), "link": link, "link_qr": self.draw(link)}
+        return {"name": name, "conf": conf, "qr": self.draw(conf), "link": self.punch_link(client["address"])}
 
     def punch_link(self, address):
         return "%s/punch/%s" % (self.app.config()["url"], address.split(",")[0].split("/")[0].rpartition(".")[2])
@@ -310,11 +309,6 @@ class Web:
             return self.save_client(data.get("name"), data.get("internet"), data.get("dns"))
         if path == "/api/new-qr":
             return self.phone(data.get("name"), again=True)
-        if path == "/api/punch-qr":
-            client = next((c for c in self.peers.status() if c["name"] == data.get("name") and not c["agent"] and not c["missing"]), None)
-            if client is None:
-                raise Refused(404, "Máy này không dùng link punch")
-            return {"qr": self.draw(self.punch_link(client["address"]))}
         if path == "/api/settings":
             return self.save_settings(data) if data else self.settings()
         if path == "/api/remove":

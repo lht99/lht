@@ -182,7 +182,6 @@ class WebTest(unittest.TestCase):
         self.login()
         links = {c["name"]: c["punch"] for c in self.post("/api/status")[1]["clients"]}
         self.assertEqual(links, {"laptop": URL + "/punch/2"})
-        self.assertIn("<svg", self.post("/api/punch-qr", {"name": "laptop"})[1]["qr"])
         status, data = self.post("/api/new-qr", {"name": "laptop"})
         self.assertEqual(status, 200, data)
         self.assertIn("Address = 10.88.88.2/24\nListenPort = 51821", data["conf"])
@@ -193,7 +192,6 @@ class WebTest(unittest.TestCase):
         config["clients"]["laptop"]["agent"] = True
         files.save(self.path, config)
         self.assertEqual(self.post("/api/new-qr", {"name": "laptop"})[0], 409)
-        self.assertEqual(self.post("/api/punch-qr", {"name": "laptop"})[0], 404)
         self.assertEqual(self.post("/api/new-qr", {"name": "nobody"})[0], 404)
 
     def test_settings(self):

@@ -264,7 +264,7 @@ def make_handler(app):
                 log.info("Đã đổi mật khẩu trang quản trị, từ %s", ip)
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
             answer = app.web.api(path, data)
-            if path not in ("/api/status", "/api/punch-qr") and data:
+            if path != "/api/status" and data:
                 log.info("Trang quản trị (%s): %s %s", ip, path, data.get("name"))
             return answer
 
