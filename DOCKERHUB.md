@@ -1,20 +1,13 @@
 # LHTunnel
 
-VPN WireGuard cho máy nằm sau NAT, chạy bằng một container Docker. Cloudflare Tunnel chỉ cho gateway biết IP public của client;
-dữ liệu VPN đi thẳng giữa hai máy.
+**VPN WireGuard cho nhà bạn, chạy bằng một container Docker, không cần mở port trên router trong đa số trường hợp.**
+Điện thoại quét QR; Windows, VPS và NAS dán một lệnh. Cloudflare Tunnel chỉ giúp hai bên tìm thấy nhau, dữ liệu đi thẳng.
 
-*WireGuard gateway and client for machines behind NAT. A Cloudflare Tunnel only reveals the public IP of a client; VPN traffic goes direct.*
+## Cài trong 5 phút
 
-## Dựng gateway
+**Cần có:** VPS, NAS hoặc máy Linux có Docker; một Cloudflare Tunnel đang chạy trên máy đó; một tên miền, ví dụ `vpn.example.com`.
 
-Cần: Linux (VPS, NAS) có Docker, WireGuard trong kernel, và một Cloudflare Tunnel đang chạy trên máy đó.
-Chạy trên `amd64` và `arm64`.
-
-1. **Dán compose.** Portainer: Stacks → Add stack → tên `lht` → Web editor. Sửa `DOMAIN` rồi bấm Deploy the stack.
-
-   VPS, NAS và Linux dùng chung đoạn này; Docker tự tạo chỗ lưu dữ liệu `lht-state`.
-   Muốn lưu vào thư mục riêng: đổi `lht-state:/state` thành `/thu/muc/lht/state:/state` (ví dụ `/volume1/docker/lht/state:/state`) và bỏ khối `volumes:` ở cuối.
-   Tạo thư mục trước khi Deploy: `sudo mkdir -p /volume1/docker/lht/state`.
+**1. Dán vào Portainer** (Stacks → Add stack → Web editor), đổi `vpn.example.com` thành tên miền của bạn, bấm Deploy:
 
 ```yaml
 services:
@@ -40,38 +33,27 @@ services:
       - lht-state:/state
     environment:
       WG_MODE: "gateway"
-      DOMAIN: "punch.example.com"
+      DOMAIN: "vpn.example.com"
 
 volumes:
   lht-state:
     name: lht-state
 ```
 
-   Không có Portainer: lưu thành `/opt/lht/compose.yml`, chạy `cd /opt/lht && sudo docker compose up -d`
-   (tạo thư mục trước bằng `sudo mkdir -p /opt/lht`).
+**2. Trong Cloudflare Tunnel**, thêm hostname `vpn.example.com` → **HTTP** → `127.0.0.1:3344`.
 
-2. **Cloudflare Tunnel** của máy đó: thêm hostname đúng như `DOMAIN`, loại **HTTP**, địa chỉ `127.0.0.1:3344`.
-   cloudflared chạy trong Docker thì phải dùng `network_mode: host`.
-3. **Lấy mã cài đặt** 8 số trong Logs của container `lht`, hoặc: `sudo docker logs lht 2>&1 | grep 'Mã cài đặt' | tail -1`
-4. **Mở tên miền**, nhập mã, đặt tên đăng nhập và mật khẩu.
-5. VPS hoặc NAS có tường lửa: cho phép **UDP 51888** đi vào.
+**3. Mở Logs** của container `lht`, chép **mã cài đặt** 8 số.
 
-## Thêm máy
+**4. Mở `https://vpn.example.com`**, nhập mã, đặt mật khẩu. Xong.
 
-Trên trang quản trị, bấm **Thêm máy**:
+**5. Bấm Thêm máy.** Điện thoại: quét QR. Máy tính, VPS, NAS: làm theo từng bước trên trang.
 
-- **Điện thoại:** quét QR bằng ứng dụng WireGuard. Trước mỗi lần bật VPN, mở link punch của máy đó.
-- **Windows:** file `.conf`, một lệnh PowerShell, hoặc gói `.zip` có `Install.cmd`.
-- **VPS, NAS, Linux:** một lệnh, hoặc compose đã điền sẵn để dán vào Portainer.
+Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc thử Wi-Fi thay cho 4G.
 
-## Nâng cấp
+## Đang dùng bản cũ?
 
-Portainer: mở stack → Update the stack, bật **Re-pull image**. Dòng lệnh:
+Đặt `image: lht99/lhtpunch:latest`, **giữ nguyên dòng `volumes` đang có**, rồi Update the stack và bật Re-pull image. Máy, khóa và cấu hình không đổi.
 
-    cd /opt/lht && sudo docker compose pull && sudo docker compose up -d
+*WireGuard VPN in one Docker container for machines behind NAT. A Cloudflare Tunnel only reveals the public IP of a client; VPN traffic goes direct. `linux/amd64`, `linux/arm64`.*
 
-Máy, khóa và cấu hình được giữ nguyên.
-
-**Bản cài trước 1.5.1:** giữ nguyên dòng `volumes` đang có trong stack (ví dụ `/opt/lht/state:/state`). Đổi sang `lht-state` thì container không thấy dữ liệu cũ.
-
-Hướng dẫn thêm và mã nguồn: https://github.com/lht99/lhtpunch · Giấy phép MIT
+Hướng dẫn đầy đủ và mã nguồn: https://github.com/lht99/lhtpunch · Giấy phép MIT
