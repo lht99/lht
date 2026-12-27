@@ -109,10 +109,11 @@ try {
     $code = [regex]::Match("$shown", '#ma=(\d{8})').Groups[1].Value
     Check 'code for the account was shown' ($code.Length -eq 8)
     $headers = @{ Origin = 'https://gw2.example.com'; 'CF-Connecting-IP' = '8.8.4.4' }
-    $session = $null
     $answer = Invoke-WebRequest -UseBasicParsing -Method Post -Headers $headers -Body (@{ username = 'admin'; code = $code; password = 'only for this test' } | ConvertTo-Json) 'http://127.0.0.1:3344/api/create-password'
-    $headers.Cookie = ($answer.Headers['Set-Cookie'] -split ';')[0]
-    $phone = Invoke-RestMethod -Method Post -Headers $headers -Body '{"name":""}' 'http://127.0.0.1:3344/api/phone'
+    $name, $value = ($answer.Headers['Set-Cookie'] -split ';')[0] -split '=', 2  # PowerShell leaves out a Cookie header.
+    $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $session.Cookies.Add((New-Object System.Net.Cookie($name, $value, '/', '127.0.0.1')))
+    $phone = Invoke-RestMethod -WebSession $session -Method Post -Headers $headers -Body '{"name":""}' 'http://127.0.0.1:3344/api/phone'
     Check 'a phone was added' ($phone.name -eq 'lht_tunnel_2' -and "$(& $wg show lht peers)".Length -eq 44)
     Get-Content "$env:ProgramData\LHT\logs\agent.log" -Encoding UTF8 | Select-String 'NAT' | Select-Object -Last 1 | Out-Host
     Stop-ScheduledTask LHT; Start-Sleep 3; Start-ScheduledTask LHT
