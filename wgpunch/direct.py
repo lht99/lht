@@ -71,9 +71,10 @@ class Pairs:
                 else:
                     to, back = self.between(there, self.seen[name]), self.between(self.seen[name], there)
                     use = to and back and self.now(name, other, config["clients"], tuple(sorted((to, back))), now)
-                if use:
+                if use:  # heard: whether the other one hears this one too. A way may close in one direction only.
                     result.append({"name": other, "key": key, "endpoint": to,
-                                   "address": states[other]["address"].split(",")[0].split("/")[0]})
+                                   "address": states[other]["address"].split(",")[0].split("/")[0],
+                                   "heard": there is None or config["clients"][name]["public_key"][:8] in there["live"]})
             return result[:MOST]
 
     @staticmethod
@@ -117,13 +118,15 @@ SESSION_SECONDS = 180
 class Direct:
     def __init__(self, agent, clock=time.monotonic, wall=time.time):
         self.agent, self.wg, self.clock, self.wall = agent, agent.wg, clock, wall
-        self.wanted, self.known = {}, {}  # public key -> what the gateway said; what was seen of it here
+        self.wanted, self.known, self.unheard = {}, {}, {}  # public key -> what the gateway said; what was seen of it here; how often in a row it did not hear this one
 
     def ask(self):
         config = self.agent.config
-        live = [key[:8] for key, seen in self.known.items() if seen["live"]]
+        live = [key[:8] for key, seen in self.known.items() if seen["hears"]]
         answer = self.agent.api.request("POST", "/punch/-/peers", {"lan": self.agent.system.local() or "", "live": live})
         self.wanted = {p["key"]: p for p in answer.get("peers", []) if self.valid(p, config)}
+        # Once is no proof: its last word may be from just before the way opened.
+        self.unheard = {key: 0 if p.get("heard", True) or key[:8] not in live else self.unheard.get(key, 0) + 1 for key, p in self.wanted.items()}
 
     @staticmethod
     def valid(peer, config):
@@ -161,13 +164,14 @@ class Direct:
                 if key in present:
                     self.set(key, "remove")
                 self.set(key, "endpoint", peer["endpoint"], "persistent-keepalive", "25")
-                self.known[key] = {"endpoint": peer["endpoint"], "received": 0, "heard": float("-inf"), "sent": now, "live": False}
+                self.known[key] = {"endpoint": peer["endpoint"], "received": 0, "heard": float("-inf"), "sent": now, "hears": False, "live": False}
                 continue
             allowed, handshake, received = present[key]
             if received > seen["received"]:
                 seen["heard"] = now
             seen["received"] = received
-            live = now - seen["heard"] <= SILENT_SECONDS and self.wall() - handshake < SESSION_SECONDS
+            seen["hears"] = now - seen["heard"] <= SILENT_SECONDS and self.wall() - handshake < SESSION_SECONDS
+            live = seen["hears"] and self.unheard.get(key, 0) < 2
             if live != seen["live"] or bool(allowed) != live:
                 self.set(key, "allowed-ips", peer["address"] + "/32" if live else "")
                 log.info("%s: %s", peer["name"], "nối thẳng" if live else "không còn nối thẳng, đi qua gateway")

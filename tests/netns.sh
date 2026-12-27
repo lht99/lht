@@ -9,13 +9,16 @@ cd "$(dirname "$0")/.."
 export PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 W=$(mktemp -d); NS="cli natc inet natg gw cli2 natd"; HOSTNAME_=punch.example.com URL=https://punch.example.com
 on() { ip netns exec "$@"; }
-step() { echo "== $*"; }
+PART=${1:-all}  # clients or phone: one half, so that both can run at the same time.
+STEP=
+step() { STEP="$*"; echo "== $(date +%T) $*"; }
 finish() {
     code=$?
     if [ $code != 0 ]; then
         echo "FAILED"; tail -n 40 "$W"/*.log || true
         for n in cli cli2 gw; do echo "-- $n"; on $n wg show all endpoints || true; on $n wg show all latest-handshakes || true; on $n ip rule || true; done
         on gw iptables -S || true
+        echo "FAILED at: $STEP"
     fi
     pkill -f 'wgpunch.start' 2>/dev/null || true
     kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true
@@ -68,6 +71,7 @@ account() {
 account gw
 [ "$(on cli curl -4s --cacert "$W/cert" $URL/ip | get ip)" = 8.8.4.4 ]
 
+if [ "$PART" != phone ]; then
 step "Client: enrol, punch, everything through the gateway"
 ask /api/phone '{"name":"ci"}' >/dev/null  # As on the page: the client first, then the program that takes it over.
 CODE=$(ask /api/link '{"name":"ci","mode":"client","existing":true}' | get compose | sed -n 's/^ *PUNCH_CODE: "\(.*\)"/\1/p')
@@ -90,9 +94,9 @@ grep -q "$URL" "$W/cli.log"
 step "Two clients behind their own NATs reach each other directly"
 ask /api/phone '{"name":"ci2"}' >/dev/null
 CODE2=$(ask /api/link '{"name":"ci2","mode":"client","existing":true}' | get compose | sed -n 's/^ *PUNCH_CODE: "\(.*\)"/\1/p')
+stop2() { for p in $(ip netns pids cli2); do kill -TERM $p 2>/dev/null || true; done; until_ok 20 bash -c '! ip netns exec cli2 ip link show lht'; }
 client2() {
     on cli2 env STATE_DIR="$W/cli2" WG_MODE=client PUNCH_URL=$URL PUNCH_CODE="$CODE2" bash -c 'mkdir -p "$STATE_DIR"; exec python3 -m wgpunch.start' >> "$W/cli2.log" 2>&1 &
-    CLIENT2=$!
 }
 reach() { on cli ping -c1 -W1 10.88.88.3 && on cli2 ping -c1 -W1 10.88.88.2; }
 direct() { on cli wg show lht allowed-ips | grep -q '10.88.88.3/32' && on cli2 wg show lht allowed-ips | grep -q '10.88.88.2/32'; }
@@ -119,11 +123,11 @@ until_ok 90 direct; reach >/dev/null
 
 step "Only one direction closed"
 on inet iptables -I FORWARD -i c -o two -j DROP
-until_ok 240 relayed
+until_ok 130 relayed
 on inet iptables -D FORWARD -i c -o two -j DROP
 
 step "The other client starts again"
-kill -TERM $CLIENT2; until_ok 20 bash -c '! ip netns exec cli2 ip link show lht'
+stop2
 client2
 until_ok 90 direct; reach >/dev/null
 
@@ -153,7 +157,7 @@ between true; until_ok 10 bash -c "! ip netns exec gw iptables -t mangle -C FORW
 until_ok 30 reach; until_ok 120 direct
 
 step "A NAT that changes the port: through the gateway, whose port is open"
-kill -TERM $CLIENT2; until_ok 20 bash -c '! ip netns exec cli2 ip link show lht'
+stop2
 on natg iptables -t nat -A PREROUTING -i wan -p udp --dport 51888 -j DNAT --to 10.0.0.2
 on natg iptables -A FORWARD -i wan -p udp --dport 51888 -j ACCEPT
 on natd iptables -t nat -F POSTROUTING; on natd iptables -t nat -A POSTROUTING -o wan -p udp -j MASQUERADE --random; on natd iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
@@ -161,7 +165,7 @@ client2
 until_ok 90 reach
 for _ in $(seq 20); do sleep 4; reach >/dev/null; done
 if direct; then echo "direct through a NAT that changes the port?"; fi
-kill -TERM $CLIENT2; until_ok 20 bash -c '! ip netns exec cli2 ip link show lht'
+stop2
 ask /api/remove '{"name":"ci2"}'; echo
 on natg iptables -t nat -F PREROUTING; on natg iptables -D FORWARD -i wan -p udp --dport 51888 -j ACCEPT
 until_ok 60 alone cli
@@ -180,6 +184,9 @@ until_ok 60 on cli ping -c1 -W1 10.88.88.1
 ask /api/remove '{"name":"ci"}' || true  # Asked through the very tunnel that it ends, so the answer is lost.
 until_ok 60 restored
 pkill -TERM -f 'python3 -m wgpunch.start' -P "$CLIENT" || kill -TERM "$CLIENT"
+
+fi
+if [ "$PART" = clients ]; then echo "ALL GOOD"; exit; fi
 
 step "Phone: open the page, then switch WireGuard on"
 ask /api/phone '{"name":"phone"}' > "$W/phone.json"; get conf < "$W/phone.json" | grep -v '^DNS' > "$W/phone.conf"; chmod 600 "$W/phone.conf"

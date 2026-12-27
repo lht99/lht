@@ -23,6 +23,10 @@ jobs:
             exit 1
           fi
   punch:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [clients, phone]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -31,7 +35,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq wireguard-tools iptables
           # Ubuntu only lets wg-quick read /etc/wireguard; the test keeps its files elsewhere. A container is not affected.
           for f in /etc/apparmor.d/*wg-quick*; do [ ! -e "$f" ] || sudo apparmor_parser -R "$f"; done
-          sudo bash tests/netns.sh > punch.txt 2>&1 || FAILED=1
+          sudo bash tests/netns.sh ${{ matrix.part }} > punch.txt 2>&1 || FAILED=1
           cat punch.txt
           if [ -n "$FAILED" ]; then  # Shown on the page of the run, also without signing in.
             grep -v '^+' punch.txt | tail -c 3500 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' | sed 's/^/::error::/'; echo

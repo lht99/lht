@@ -13,7 +13,7 @@ ADDRESS = {"a": "10.88.88.2", "b": "10.88.88.3", "c": "10.88.88.4"}
 
 class World:
     def __init__(self, names="ab"):
-        self.time, self.open, self.answers, self.configs = 1000.0, True, True, {"clients": {n: {"public_key": KEYS[n]} for n in names}}
+        self.oneway, self.time, self.open, self.answers, self.configs = False, 1000.0, True, True, {"clients": {n: {"public_key": KEYS[n]} for n in names}}
         self.endpoint = {"a": "8.8.4.4:51821", "b": "8.8.8.8:51822", "c": "9.9.9.9:51823"}
         self.lan = {"a": "192.168.1.5", "b": "192.168.1.6", "c": "10.1.1.1"}
         self.active, self.agent = {n: True for n in names}, {n: True for n in names}
@@ -42,9 +42,11 @@ class World:
                 back = other and other.table.get(KEYS[node.name])
                 there = only is None or (node.name in only and other and other.name in only)
                 if back and there and self.open and node.on and other.on and self.time - peer["sent"] < 5:
-                    back["received"] += 100
-                    peer["received"] += 100
-                    peer["handshake"] = back["handshake"] = self.time
+                    if not self.oneway or node.name == "b":
+                        back["received"] += 100
+                    if not self.oneway:
+                        peer["received"] += 100
+                        peer["handshake"] = back["handshake"] = self.time
 
 
 class Node:
@@ -114,6 +116,27 @@ class DirectTest(unittest.TestCase):
         world.open = True
         world.run(60)
         self.check(world, True, True)
+
+    def test_one_direction_closes(self):
+        world = World()
+        world.run(60)
+        world.oneway = True
+        world.run(99)
+        self.check(world, False, False)
+        world.oneway = False
+        world.run(60)
+        self.check(world, True, True)
+
+    def test_never_both_ways_wrong_at_the_start(self):
+        """While the way opens, both change over within a few seconds of each other."""
+        for offset in range(0, 21, 3):
+            world, apart = World(), 0
+            world.run(offset, only="a")
+            for _ in range(80):
+                world.run(3)
+                apart += len(world.nodes["a"].routes()) != len(world.nodes["b"].routes())
+            self.check(world, True, True)
+            self.assertLessEqual(apart, 1)
 
     def test_never_open_uses_the_gateway_and_tries_again_later(self):
         world = World()
