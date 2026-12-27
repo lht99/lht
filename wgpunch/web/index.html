@@ -68,8 +68,9 @@
           <label class="choice"><input type="radio" name="kind" value="client"><span><strong>Máy tính, VPS, NAS</strong><br>Dùng VPN bằng file .conf hoặc lệnh cài tự động.</span></label>
         </fieldset>
         <p id="about" class="muted"></p>
-        <label for="name">Tên máy</label>
-        <input id="name" maxlength="40" pattern="[A-Za-z0-9_\-]+" placeholder="vd: tuan" title="Chữ không dấu, số, - và _" autocomplete="off" required>
+        <label for="name">Tên máy (tùy chọn)</label>
+        <input id="name" maxlength="40" pattern="[A-Za-z0-9_\-]+" placeholder="vd: tuan" title="Chữ không dấu, số, - và _" autocomplete="off">
+        <p class="muted">Để trống thì lấy theo IP VPN, ví dụ lht_tunnel_3.</p>
         <div id="limits"></div>
         <button id="create">Tạo</button>
         <p class="error" role="alert"></p>
@@ -86,6 +87,7 @@
       <label for="domain">Tên miền của gateway mới (tự điền vào đoạn bên dưới)</label>
       <input id="domain" placeholder="vd: gw2.example.com" autocomplete="off" autocapitalize="none" spellcheck="false">
       <div id="gatewayTabs" class="buttons tabs" role="group" aria-label="Loại máy"></div>
+      <div id="gatewayFolder"></div>
       <div id="gatewaySteps"></div>
       <details id="gatewayWindows">
         <summary>Dựng trên Windows, không dùng Docker</summary>

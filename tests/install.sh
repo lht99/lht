@@ -65,6 +65,16 @@ step "A new container, as after an upgrade: the data stays, no code is needed"
 (cd /opt/lht && docker compose down && sed -i 's/PUNCH_CODE: ".*"/PUNCH_CODE: "used"/' compose.yml && docker compose up -d)
 until_ok 60 ping -c1 -W1 10.88.88.1
 
+step "Removed, then installed again with its data in a folder of choice"
+(cd /opt/lht && docker compose down -v); rm -r /opt/lht
+ask /api/remove '{"name":"ci"}'; echo; ask /api/phone '{"name":"ci"}' >/dev/null
+script > "$W/folder.sh"
+LHT_DATA=/srv/data bash < "$W/folder.sh" | tee "$W/folder.txt"
+grep -q "ĐÃ KẾT NỐI" "$W/folder.txt"; test -f /srv/data/lht/state/client.json
+if docker volume inspect lht-state >/dev/null 2>&1; then echo "a volume that is not used"; exit 1; fi
+if bash < "$W/folder.sh"; then echo "installed over data in a folder"; exit 1; fi
+if LHT_DATA='/x y' bash < "$W/folder.sh"; then echo "took a wrong folder"; exit 1; fi
+
 step "The folder of another program is not touched"
 mkdir -p /opt/lht3; echo mine > /opt/lht3/compose.yml
 if LHT_HOME=/opt/lht3 bash < "$W/good.sh"; then echo "wrote into another program"; exit 1; fi

@@ -22,7 +22,7 @@ TRIES, TRY_SECONDS = 5, 15 * 60
 GUESSES = 30  # Wrong setup codes or one-time codes from all addresses together, in the same time: these are short.
 PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
          "/guide": ("guide.html", "text/html"), "/ip": ("ip.html", "text/html"), "/my-ip": ("ip.html", "text/html"), "/ip.js": ("ip.js", "text/javascript"),
-         "/punch": ("phone.html", "text/html"), "/phone.js": ("phone.js", "text/javascript"),
+         "/punch": ("phone.html", "text/html"), "/guide.js": ("guide.js", "text/javascript"), "/phone.js": ("phone.js", "text/javascript"),
          "/share": ("share.html", "text/html"), "/share.js": ("share.js", "text/javascript"), "/common.js": ("common.js", "text/javascript")}
 ROOT = os.path.dirname(HERE)
 PARTS = ("wgpunch", "deploy", "windows", "Dockerfile", ".dockerignore", "compose.yml", "healthcheck.py", "docker.sh", "README.md", "HUONG-DAN-DOCKER.md", "VERSION", "LICENSE", "release.sh", ".gitignore", ".gitattributes")
@@ -351,13 +351,13 @@ class Web:
 
     def phone(self, name, again=False, limits=None):
         """Phones have no agent: the key is made here and kept, so that the QR code can be shown at any time."""
-        if not again:
+        if not again and name != "":
             self.peers.check_name(name)
         private, public = self.peers.wg.new_keys()
         if again:
             self.peers.replace_key(name, public, private=private)
         else:
-            self.peers.add(name, public, private=private, limits=limits)
+            name = self.peers.add(name, public, private=private, limits=limits)["name"]
         return self.show(name)
 
     def show(self, name):

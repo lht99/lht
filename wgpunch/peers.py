@@ -200,7 +200,8 @@ class Peers:
     def add(self, name, key, agent=False, app=False, private=None, limits=None):
         """Create the peer and return what the client needs, except its private key."""
         with self.lock:
-            self.check_name(name)
+            if name != "":
+                self.check_name(name)
             config = files.load(self.app.config_path)
             if not isinstance(key, str) or not KEY.fullmatch(key):
                 raise Refused(400, "Public key không hợp lệ")
@@ -216,6 +217,11 @@ class Peers:
             address = next((str(h) for h in own.network.hosts() if h != own.ip and str(h) not in used), None)
             if address is None:
                 raise Refused(409, "Dải VPN đã hết địa chỉ")
+            if name == "":  # No name given: after its address, as in /punch/3.
+                name = "lht_tunnel_" + address.rpartition(".")[2]
+                if name in config["clients"]:  # A range larger than /24.
+                    name = "lht_tunnel_" + address.replace(".", "_")
+                self.check_name(name)
             ports = {c["listen_port"] for c in config["clients"].values()}
             port = next(p for p in range(51821, 65536) if p not in ports)
             token = secrets.token_urlsafe(32)

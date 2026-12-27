@@ -36,7 +36,7 @@ SECURITY = {
 # Everything that phones, clients and installers need lies below this path, so that Cloudflare Access can
 # close the rest: only /punch and /ip have to stay open. "-" is not used as the name of a client.
 PUBLIC = "/punch/-/"
-OPEN = re.compile(r"style\.css|phone\.js|ip\.js|share\.js|common\.js|share|guide|phone|where|config|peers|enroll|i/[A-Za-z0-9_-]{32}/[A-Za-z0-9.-]+")
+OPEN = re.compile(r"style\.css|phone\.js|ip\.js|share\.js|common\.js|guide\.js|share|guide|phone|where|config|peers|enroll|i/[A-Za-z0-9_-]{32}/[A-Za-z0-9.-]+")
 
 
 def route(path):

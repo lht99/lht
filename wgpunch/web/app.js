@@ -132,18 +132,56 @@ function shareForm(c) {
   return form;
 }
 
+// The same call as the page /punch/<name>, for the device that shows this page.
+async function punchHere(name, say) {
+  let ip, alive = 0;
+  for (let i = 0; i < 30; i++) {
+    if (i) await new Promise((done) => setTimeout(done, 3000));
+    let res = null, body = {};
+    try { res = await fetch("/punch/-/phone", { method: "POST", body: JSON.stringify({ name, ...(ip && { ip }) }) }); body = await res.json(); } catch { /* Said below. */ }
+    if (!res) throw new Error("Không nối được tới server. Tắt WireGuard nếu đang bật rồi thử lại.");
+    if (!res.ok) {
+      if (ip || !body.error?.includes("IPv6")) throw new Error(body.error || "Lỗi HTTP " + res.status);
+      // WireGuard needs the IPv4 address of a visitor who came over IPv6.
+      try { ip = (await (await fetch("https://api.ipify.org")).text()).trim(); } catch { throw new Error("Không lấy được IPv4 của thiết bị này. Tắt chặn quảng cáo rồi thử lại."); }
+      i--; continue;
+    }
+    alive = body.alive ? alive + 1 : 0;
+    if (body.connected || alive > 11) return say(`Đã kết nối (${body.ip}).`, "on");
+    say(`Đang punch tới ${body.ip}. Bật WireGuard trên máy đó được rồi.`, "on");
+  }
+  throw new Error("Chưa kết nối được. Bấm Punch ngay rồi bật WireGuard, hoặc đổi sang Wi-Fi.");
+}
+
+function punchBox(c) {
+  const box = el("div"), url = `${c.punch}#${c.code}`, link = el("a", url), row = el("div", "", "buttons"), state = el("p"), go = el("button", "Punch ngay"), copy = el("button", "Chép link", "plain");
+  const say = (text, cls) => { state.textContent = text; state.className = cls; };
+  link.href = `${new URL(c.punch).pathname}#${c.code}`; link.target = "_blank"; link.rel = "noopener"; link.className = "link";
+  go.type = copy.type = "button"; state.setAttribute("role", "status");
+  go.onclick = async () => {
+    go.disabled = true; say("Đang punch…", "muted");
+    try { await punchHere(c.name, say); } catch (e) { say(e.message, "error"); }
+    go.disabled = false;
+  };
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(url); copy.textContent = "Đã chép"; } catch { copy.textContent = "Hãy chép tay"; }
+    setTimeout(() => { copy.textContent = "Chép link"; }, 2000);
+  };
+  row.append(go, copy);
+  box.append(el("h3", "Punch"), link, row, state,
+    el("p", "Punch ngay gọi tới mạng của thiết bị bạn đang dùng, nên chỉ đúng khi máy cần nối là thiết bị này hoặc cùng mạng Wi-Fi. Máy ở nơi khác: gửi link để mở trên máy đó, lần sau chỉ cần mở " + new URL(c.punch).pathname + ".", "muted"));
+  return box;
+}
+
 function details(c) {
   const box = el("div", "", "details"), buttons = el("div", "", "buttons"), code = el("div");
   const showCode = () => call("qr", { name: c.name }).then((r) => code.replaceChildren(wireguard(r)), (e) => code.replaceChildren(el("p", e.message, "error")));
   if (c.punch) {
-    box.append(el("h3", "Mã QR WireGuard"), code);
+    box.append(punchBox(c), el("h3", "Mã QR WireGuard"), code);
     if (c.qr) showCode(); else code.append(el("p", "Máy này tạo từ bản cũ nên chưa có QR lưu sẵn. Bấm Cấp QR mới một lần; máy phải quét lại.", "muted"));
   }
   if (c.punch) {
-    const open = el("a", "Mở trang punch", "button");
-    open.href = new URL(c.punch).pathname;
-    box.append(copyable("Link punch", `Mở một lần trên máy đó để trình duyệt nhớ mã (${c.code}). Sau này chỉ cần mở ${new URL(c.punch).pathname}.`, `${c.punch}#${c.code}`));
-    buttons.append(open, action("Đổi mã punch", "plain", async () => {
+    buttons.append(action("Đổi mã punch", "plain", async () => {
       if (!confirm(`Đổi mã punch của ${c.name}? Các trình duyệt đã nhớ mã cũ phải nhập mã mới. VPN đang nối không bị ngắt.`)) return;
       c.code = (await call("new-code", { name: c.name })).code; opened = { name: c.name, box: details(c) }; await refresh();
     }), action("Cấp QR mới", "plain", async () => {
@@ -211,7 +249,28 @@ function showWaiting(clients) {
   if (waiting.note.textContent !== text) { waiting.note.textContent = text; waiting.note.className = on ? "on" : "muted"; }
 }
 
+// Where the data lies: a volume that Docker makes, or lht/state below a folder of the user's choice.
+let dataRoot = "";
+const cleanRoot = () => { const d = dataRoot.trim().replace(/\/+$/, "").replace(/\/lht(\/state)?$/, ""); return /^(\/[A-Za-z0-9._-]+)+$/.test(d) ? d : ""; };
+const inFolder = (compose) => cleanRoot() ? compose.trim().replace("- lht-state:/state", `- ${cleanRoot()}/lht/state:/state`).replace(/\n+volumes:\n {2}lht-state:[\s\S]*$/, "") : compose.trim();
+
+function folderField(id, draw) {
+  const box = el("div"), label = el("label", "Thư mục lưu dữ liệu (tùy chọn)"), input = el("input"), note = el("p");
+  const say = () => {
+    const root = cleanRoot(), wrong = dataRoot.trim() && !root;
+    note.className = wrong ? "error" : "muted";
+    note.textContent = wrong ? "Đường dẫn phải bắt đầu bằng / và không có dấu cách, ví dụ /volume1/docker." :
+      root ? `Dữ liệu nằm ở ${root}/lht/state. Phải có thư mục này trước khi Deploy.` : "Để trống: Docker tự tạo volume lht-state, máy nào cũng dùng được.";
+  };
+  input.id = id; label.htmlFor = id; input.placeholder = "vd: /volume1/docker hoặc /opt"; input.autocomplete = "off"; input.autocapitalize = "none"; input.spellcheck = false; input.value = dataRoot;
+  input.oninput = () => { dataRoot = input.value; say(); draw(); };
+  say(); box.append(label, input, note);
+  return box;
+}
+
 const PORTAINER = "Vào Stacks → Add stack, đặt tên lht, chọn Web editor, dán đoạn này rồi bấm Deploy the stack.";
+const makeFolder = () => cleanRoot() ? [step("Tạo thư mục lưu dữ liệu", "Chạy lệnh này trên máy đó:", copyBox(`sudo mkdir -p ${cleanRoot()}/lht/state`),
+  el("p", "NAS Synology: cũng có thể mở File Station, trong thư mục đó tạo lht, rồi trong lht tạo state.", "muted"))] : [];
 const windowsSteps = (r) => [step("Mở PowerShell bằng quyền quản trị", "Bấm Start, gõ PowerShell, bấm chuột phải vào kết quả → Run as administrator."), step("Dán lệnh này rồi bấm Enter", copyBox(r.windows))];
 const windowsFile = (r) => folded("Tải file cài thay cho lệnh", el("p", "Giải nén, bấm chuột phải vào Install.cmd → Run as administrator."), download("Tải gói Windows (.zip)", r.windows_file));
 
@@ -250,8 +309,8 @@ function clientSteps(r, where, phone) {
   const list = el("ol", "", "steps"), box = el("div");
   box.append(list);
   box.append(el("p", "Lưu ý: mọi kết nối ra Internet của máy sẽ đi qua gateway. Nếu là VPS, SSH vào bằng IP public sẽ mất, nên chỉ cài khi còn cách vào khác.", "muted"));
-  if (where === "portainer") list.append(step("Dán vào Portainer", `${PORTAINER} Không cần sửa gì. VPS, NAS và Linux dùng chung đoạn này.`, copyBox(r.compose)));
-  else list.append(step("Dán lệnh này vào terminal của máy đó", copyBox(where === "linux" ? r.linux : r.docker)));
+  if (where === "portainer") list.append(...makeFolder(), step("Dán vào Portainer", `${PORTAINER} Không cần sửa gì. VPS, NAS và Linux dùng chung đoạn này.`, copyBox(inFolder(r.compose))));
+  else list.append(step("Dán lệnh này vào terminal của máy đó", copyBox(where === "linux" ? r.linux : cleanRoot() ? r.docker.replace("| sudo bash", `| sudo LHT_DATA=${cleanRoot()} bash`) : r.docker)));
   if (where === "docker") list.lastChild.append(el("p", "Lệnh tự tạo compose, tải image mới nhất rồi chạy. Cài dở thì chạy lại chính lệnh này.", "muted"));
   list.append(step("Chờ kết nối", waiting.note));
   return box;
@@ -262,8 +321,9 @@ function installer(r, phone) {
   waiting = { name: r.name, note: el("p"), until: r.minutes ? Date.now() + r.minutes * 60000 : Infinity };
   showWaiting([]);
   tabs.setAttribute("role", "group"); tabs.setAttribute("aria-label", "Loại máy");
-  const draw = () => { drawTabs(tabs, Object.keys(PLACES), place, (p) => { place = p; draw(); }); body.replaceChildren(clientSteps(r, place, phone)); };
-  box.append(el("p", "Máy đó thuộc loại nào?"), tabs, body, el("p", "Lệnh không hết hạn, dùng được tới khi máy cài xong. Đừng gửi cho người khác; muốn hủy thì bấm Cấp QR mới.", "muted"));
+  const folder = folderField("folder-" + r.name, () => draw());
+  const draw = () => { folder.hidden = !["docker", "portainer"].includes(place); drawTabs(tabs, Object.keys(PLACES), place, (p) => { place = p; draw(); }); body.replaceChildren(clientSteps(r, place, phone)); };
+  box.append(el("p", "Máy đó thuộc loại nào?"), tabs, folder, body, el("p", "Lệnh không hết hạn, dùng được tới khi máy cài xong. Đừng gửi cho người khác; muốn hủy thì bấm Cấp QR mới.", "muted"));
   draw();
   return box;
 }
@@ -292,14 +352,16 @@ async function clientResult(r) {
 // Another gateway is a server of its own: nothing here is registered on this one.
 let gatewayPlace = "portainer", gatewayCompose = "";
 const newDomain = () => { const d = $("domain").value.trim().toLowerCase().replace(/^https?:\/\/|\/.*$/g, ""); return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d) ? d : ""; };
-const cloudflareStep = (domain) => step("Trỏ tên miền về máy đó trên Cloudflare", "Mở tunnel đang chạy trên máy đó, thêm một public hostname:", el("pre", `Hostname:  ${domain}\nType:      HTTP\nURL:       127.0.0.1:3344`), el("p", "Nếu cloudflared chạy trong Docker thì nó phải dùng network_mode: host.", "muted"));
+const outside = (href, text) => { const a = el("a", text); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; };
+const cloudflareStep = (domain) => step("Trỏ tên miền về máy đó trên Cloudflare", "Mở tunnel đang chạy trên máy đó, thêm một public hostname:", outside("https://one.dash.cloudflare.com/", "Mở trang Cloudflare"), el("pre", `Hostname:  ${domain}\nType:      HTTP\nURL:       127.0.0.1:3344`), el("p", "Nếu cloudflared chạy trong Docker thì nó phải dùng network_mode: host.", "muted"));
 
 function drawGateway() {
   const known = newDomain(), domain = known || "punch.example.com", list = el("ol", "", "steps");
-  const compose = gatewayCompose.replace("punch.example.com", domain).trim(), remember = known ? "" : " Nhớ thay punch.example.com bằng tên miền của bạn.";
+  const compose = inFolder(gatewayCompose.replace("punch.example.com", domain)), remember = known ? "" : " Nhớ thay punch.example.com bằng tên miền của bạn.";
   drawTabs($("gatewayTabs"), ["portainer", "docker"], gatewayPlace, (p) => { gatewayPlace = p; drawGateway(); });
+  if (gatewayPlace === "portainer") list.append(...makeFolder());
   list.append(gatewayPlace === "portainer" ? step("Dán vào Portainer", `${PORTAINER} VPS và NAS dùng chung đoạn này.${remember}`, copyBox(compose))
-    : step("Dán vào terminal của máy đó", remember.trim(), copyBox(`sudo mkdir -p /opt/lht\nsudo tee /opt/lht/compose.yml >/dev/null <<'END'\n${compose}\nEND\ncd /opt/lht && sudo docker compose up -d`)));
+    : step("Dán vào terminal của máy đó", remember.trim(), copyBox(`sudo mkdir -p /opt/lht${cleanRoot() ? ` ${cleanRoot()}/lht/state` : ""}\nsudo tee /opt/lht/compose.yml >/dev/null <<'END'\n${compose}\nEND\ncd /opt/lht && sudo docker compose up -d`)));
   list.append(cloudflareStep(domain), step("Cho phép UDP 51888 đi vào, nếu máy có tường lửa", "VPS: tường lửa của nhà cung cấp. NAS Synology: Control Panel → Security → Firewall, chi tiết nằm trong Cài đặt → Tường lửa Synology của gateway mới."));
   list.append(step("Lấy mã cài đặt", "Portainer → Containers → lht → Logs, tìm dòng “Mã cài đặt” và chép 8 số. Hoặc dùng lệnh:", copyBox("sudo docker logs lht 2>&1 | grep 'Mã cài đặt' | tail -1")),
     step("Tạo tài khoản quản trị", `Mở https://${domain}, nhập mã rồi đặt tên đăng nhập và mật khẩu.`),
@@ -308,7 +370,7 @@ function drawGateway() {
 }
 
 async function loadGateway() {
-  try { gatewayCompose = gatewayCompose || (await call("gateway-compose")).compose; drawGateway(); } catch (e) { $("problem").textContent = e.message; }
+  try { gatewayCompose = gatewayCompose || (await call("gateway-compose")).compose; $("gatewayFolder").replaceChildren(folderField("folderGateway", drawGateway)); drawGateway(); } catch (e) { $("problem").textContent = e.message; }
 }
 $("domain").oninput = () => { $("gatewayWindows").lastElementChild.replaceChildren(); drawGateway(); };
 $("gatewayLink").onclick = async () => {

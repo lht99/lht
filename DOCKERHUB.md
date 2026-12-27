@@ -13,6 +13,8 @@ Chạy trên `amd64` và `arm64`.
 1. **Dán compose.** Portainer: Stacks → Add stack → tên `lht` → Web editor. Sửa `DOMAIN` rồi bấm Deploy the stack.
 
    VPS, NAS và Linux dùng chung đoạn này; Docker tự tạo chỗ lưu dữ liệu `lht-state`.
+   Muốn lưu vào thư mục riêng: đổi `lht-state:/state` thành `/thu/muc/lht/state:/state` (ví dụ `/volume1/docker/lht/state:/state`) và bỏ khối `volumes:` ở cuối.
+   Tạo thư mục trước khi Deploy: `sudo mkdir -p /volume1/docker/lht/state`.
 
 ```yaml
 services:
@@ -45,7 +47,8 @@ volumes:
     name: lht-state
 ```
 
-   Không có Portainer: lưu thành `/opt/lht/compose.yml`, chạy `cd /opt/lht && sudo docker compose up -d`.
+   Không có Portainer: lưu thành `/opt/lht/compose.yml`, chạy `cd /opt/lht && sudo docker compose up -d`
+   (tạo thư mục trước bằng `sudo mkdir -p /opt/lht`).
 
 2. **Cloudflare Tunnel** của máy đó: thêm hostname đúng như `DOMAIN`, loại **HTTP**, địa chỉ `127.0.0.1:3344`.
    cloudflared chạy trong Docker thì phải dùng `network_mode: host`.

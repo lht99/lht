@@ -3,7 +3,7 @@
 main() {
     set -euo pipefail
     umask 077
-    local DIR=${LHT_HOME:-/opt/lht} MODE=@MODE@ NAME COMPOSE KEY OK= DATA VOLUME
+    local DIR=${LHT_HOME:-/opt/lht} MODE=@MODE@ NAME COMPOSE KEY OK= DATA VOLUME ROOT=${LHT_DATA:-} STATE= OLD= place file
     die() { echo "LỖI: $*" >&2; exit 1; }
     DIR=${DIR%/}; NAME=$(basename "$DIR")
     [ "$(id -u)" = 0 ] || die "hãy chạy bằng sudo"
@@ -11,14 +11,21 @@ main() {
     command -v docker >/dev/null || die "máy này chưa có Docker"
     if docker compose version >/dev/null 2>&1; then COMPOSE="docker compose"; elif command -v docker-compose >/dev/null; then COMPOSE=docker-compose; else die "máy này chưa có Docker Compose"; fi
     VOLUME=$NAME-state
+    # LHT_DATA=/thu/muc: lưu ở /thu/muc/lht/state thay cho volume của Docker.
+    if [ -n "$ROOT" ]; then
+        ROOT=${ROOT%/}
+        [[ $ROOT =~ ^(/[A-Za-z0-9._-]+)+$ ]] || die "thư mục dữ liệu không hợp lệ: $ROOT"
+        STATE=$ROOT/$NAME/state
+    fi
+    if [ -f "$DIR/compose.yml" ]; then OLD=$(sed -n 's#^ *- \(/[^:]*\):/state.*#\1#p' "$DIR/compose.yml" | head -n1); fi
     # Bản đã đăng ký có server.json hoặc client.json trong volume (trước 1.5.1: trong thư mục state).
     if docker volume inspect "$VOLUME" >/dev/null 2>&1; then
         DATA=$(docker volume inspect -f '{{ .Mountpoint }}' "$VOLUME")
         [ -d "$DATA" ] || die "không đọc được volume $VOLUME để biết đã có dữ liệu chưa"
     else DATA=; fi
-    for file in server.json client.json; do
-        [ ! -e "$DIR/state/$file" ] && { [ -z "$DATA" ] || [ ! -e "$DATA/$file" ]; } || die "máy này đã cài LHTunnel ($NAME) xong rồi, không ghi đè. Nâng cấp: xem trang Hướng dẫn"
-    done
+    for place in "$DIR/state" "$DATA" "$STATE" "$OLD"; do for file in server.json client.json; do
+        [ -z "$place" ] || [ ! -e "$place/$file" ] || die "máy này đã cài LHTunnel ($NAME) xong rồi, không ghi đè. Nâng cấp: xem trang Hướng dẫn"
+    done; done
     # Cài dở (không tải được image, mã sai): dọn container cũ rồi làm lại.
     local AGAIN=
     if [ -f "$DIR/compose.yml" ] && grep -q "^# LHTunnel $MODE:" "$DIR/compose.yml"; then
@@ -39,6 +46,11 @@ END
     if [ "$NAME" != lht ] || [ "$DIR" != /opt/lht ]; then
         sed -i -e "s#lht-state#$VOLUME#" -e "s#^  lht:#  $NAME:#" -e "s#container_name: lht#container_name: $NAME#" \
             -e "s#^\( *\)WG_MODE:.*#&\n\1WG_NAME: \"$NAME\"#" "$DIR/compose.yml"
+    fi
+
+    if [ -n "$STATE" ]; then
+        mkdir -p "$STATE"; chmod 700 "$STATE"
+        sed -i -e "s#- $VOLUME:/state#- $STATE:/state#" -e '/^volumes:/,$d' "$DIR/compose.yml"
     fi
 
     # Container không được sửa kernel của máy chủ, nên đặt ở đây.

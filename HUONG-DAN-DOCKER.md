@@ -51,6 +51,16 @@ Tạo hai ứng dụng Bypass **trước**, để điện thoại và client kh�
 `/punch/3` và `/punch/-/...` (client, link cài) đều mở. Kiểm tra bằng cửa sổ ẩn danh: `/punch` và `/ip` mở được, trang chủ hiện đăng nhập Cloudflare.
 
 
+## Chỗ lưu dữ liệu
+
+- **Mặc định:** volume `lht-state`, Docker tự tạo, không cần tạo thư mục.
+- **Thư mục riêng:** cấu trúc luôn là `<thư mục>/lht/state`.
+  1. Tạo trước: `sudo mkdir -p /volume1/docker/lht/state` (Synology: có thể dùng File Station).
+  2. Trong compose, đổi `lht-state:/state` thành `/volume1/docker/lht/state:/state` và bỏ khối `volumes:` ở cuối. Trang quản trị tự điền khi bạn nhập thư mục.
+  3. Dùng lệnh cài: thay `sudo bash` bằng `sudo LHT_DATA=/volume1/docker bash`, script tự tạo thư mục.
+
+Máy đang chạy thì giữ nguyên dòng `volumes`; đổi là container không thấy dữ liệu cũ.
+
 ## Sao lưu, đổi VPS
 
 Trên trang quản trị: **Cài đặt → Sao lưu và khôi phục**. Đổi VPS: dựng gateway mới với cùng `DOMAIN`, trỏ tunnel sang, tạo tài khoản, rồi khôi phục.

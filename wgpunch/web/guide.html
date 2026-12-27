@@ -17,9 +17,30 @@
 <main>
   <h1>Hướng dẫn</h1>
   <section>
+    <h2>Mở nhanh</h2>
+    <ul class="dots">
+      <li><a href="/punch">Trang punch</a>: mở trước khi bật WireGuard</li>
+      <li><a href="/ip">Xem IP</a>: kiểm tra đã đi qua gateway chưa</li>
+      <li><a href="/#clients">Danh sách client</a>: QR, link punch và nút Punch ngay của từng máy</li>
+      <li><a href="/#add">Thêm máy</a></li>
+      <li><a href="/#gateway">Dựng gateway mới bằng Docker</a></li>
+      <li><a href="/#settings">Cài đặt, sao lưu và khôi phục</a></li>
+      <li><a href="/punch/-/share">Đăng nhập bằng tài khoản được chia sẻ</a></li>
+    </ul>
+    <p>Tải ứng dụng WireGuard:
+      <a href="https://apps.apple.com/app/wireguard/id1441195209" target="_blank" rel="noopener">iPhone, iPad</a> ·
+      <a href="https://play.google.com/store/apps/details?id=com.wireguard.android" target="_blank" rel="noopener">Android</a> ·
+      <a href="https://www.wireguard.com/install/" target="_blank" rel="noopener">Windows, Mac</a></p>
+  </section>
+  <section id="punchLinks" hidden>
+    <h2>Link punch của từng máy</h2>
+    <ul id="punchList" class="dots"></ul>
+    <p class="muted">Mở trên chính máy cần kết nối. Lần đầu máy đó hỏi mã punch: xem trong chi tiết <a href="/#clients">client</a>.</p>
+  </section>
+  <section>
     <h2>Cài điện thoại</h2>
     <ol>
-      <li>Cài ứng dụng <strong>WireGuard</strong> từ App Store hoặc Google Play.</li>
+      <li>Cài ứng dụng <strong>WireGuard</strong> từ <a href="https://apps.apple.com/app/wireguard/id1441195209" target="_blank" rel="noopener">App Store</a> hoặc <a href="https://play.google.com/store/apps/details?id=com.wireguard.android" target="_blank" rel="noopener">Google Play</a>.</li>
       <li>Trên máy khác, mở <a href="/#add">Thêm máy</a>, chọn Điện thoại, nhập tên, bấm Tạo mã QR.</li>
       <li>Trong ứng dụng WireGuard bấm <strong>+</strong> → <strong>Scan from QR code</strong>, quét mã.</li>
       <li>Mở link punch hiện dưới mã QR trên điện thoại, rồi lưu trang vào màn hình chính.</li>
@@ -29,7 +50,7 @@
     <h2>Mỗi lần kết nối</h2>
     <ol>
       <li>Tắt WireGuard nếu đang bật.</li>
-      <li>Mở trang punch của máy, chờ dòng <strong>Bật WireGuard được rồi</strong>.</li>
+      <li>Mở <a href="/punch">trang punch</a> của máy, hoặc bấm <strong>Punch ngay</strong> trong chi tiết <a href="/#clients">client</a>. Chờ dòng <strong>Bật WireGuard được rồi</strong>.</li>
       <li>Bật WireGuard trong vòng 90 giây.</li>
       <li>Mở <a href="/ip">Xem IP</a> để kiểm tra đã đi qua gateway chưa.</li>
     </ol>
@@ -50,7 +71,7 @@
     <ol>
       <li>Mở <a href="/#gateway">Dựng gateway mới</a>, nhập tên miền. Đoạn compose tự điền theo.</li>
       <li>Trên máy mới, dán đoạn đó vào Portainer (Stacks → Add stack → Web editor) rồi Deploy.</li>
-      <li>Trong tunnel Cloudflare của máy mới, trỏ tên miền vào <strong>HTTP 127.0.0.1:3344</strong>.</li>
+      <li>Trong <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener">tunnel Cloudflare</a> của máy mới, trỏ tên miền vào <strong>HTTP 127.0.0.1:3344</strong>.</li>
       <li>Lấy mã cài đặt trong log của container, mở tên miền để tạo tài khoản quản trị.</li>
     </ol>
     <p>Gateway là NAS Synology có bật tường lửa: xem <strong>Tường lửa Synology</strong> trong <a href="/#settings">Cài đặt</a> trên trang của NAS đó, có sẵn port và dải IP cần cho phép.</p>
@@ -62,9 +83,10 @@
   </section>
   <section>
     <h2>Nâng cấp bản Docker</h2>
-    <p>Dùng image <strong>lht99/lhtpunch:latest</strong>. Portainer: mở stack → Update the stack, bật <strong>Re-pull image</strong>. Dùng lệnh thì chạy trong thư mục cài:</p>
+    <p>Dùng image <a href="https://hub.docker.com/r/lht99/lhtpunch" target="_blank" rel="noopener">lht99/lhtpunch:latest</a>. Portainer: mở stack → Update the stack, bật <strong>Re-pull image</strong>. Dùng lệnh thì chạy trong thư mục cài:</p>
     <pre>cd /opt/lht &amp;&amp; sudo docker compose pull &amp;&amp; sudo docker compose up -d</pre>
     <p>Máy, khóa và cấu hình được giữ nguyên. Bản cài trước 1.5.1 phải giữ nguyên dòng <strong>volumes</strong> đang có trong stack.</p>
+    <p>Hướng dẫn đầy đủ: <a href="https://github.com/lht99/lhtpunch" target="_blank" rel="noopener">github.com/lht99/lhtpunch</a></p>
   </section>
   <section>
     <h2>Không kết nối được</h2>
@@ -75,3 +97,4 @@
     </ul>
   </section>
 </main>
+<script src="/punch/-/guide.js"></script>

@@ -32,7 +32,7 @@ a { color: var(--main); } a.button { display: inline-block; font-weight: 600; pa
 button.name { background: none; border: 0; padding: 4px 0; color: var(--main); text-align: left; overflow-wrap: anywhere; font-size: 1.05rem; }
 button.name::after { content: " ▾"; } button.name[aria-expanded=true]::after { content: " ▴"; }
 .details { margin-top: 8px; padding: 4px 14px 14px; border: 1px solid var(--line); border-radius: 8px; } .details h3 { font-size: 1rem; margin: 10px 0 0; }
-.details img { width: min(100%, 220px); display: block; margin: 12px 0; } .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.link { display: block; overflow-wrap: anywhere; margin: 6px 0; } .details img { width: min(100%, 220px); display: block; margin: 12px 0; } .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .check { font-weight: 400; margin: 12px 0; } .status { overflow-wrap: anywhere; } #links a { font-weight: 600; } #links:not(:empty) { margin-top: 20px; }
 ol, ul.dots { margin: 0; padding-left: 22px; } ol li, ul.dots li { border: 0; padding: 4px 0; } ul.dots { list-style: disc; }
 a.button.plain { background: none; color: var(--main); border: 1px solid var(--line); margin-top: 10px; } #first { max-width: 460px; }

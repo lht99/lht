@@ -225,6 +225,21 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post("/enroll", {"code": code, "public_key": "E" * 42 + "A="})[0], 404)
         self.assertEqual(self.post("/api/link", {"name": "pc", "existing": True})[0], 409)
 
+    def test_name_after_the_address(self):
+        self.login()
+        keys = iter("DEFG")
+        self.wg.new_keys = lambda: ("PRIVATE", next(keys) * 42 + "A=")
+        for number in (3, 4):
+            status, data = self.post("/api/phone", {"name": ""})
+            self.assertEqual((status, data["name"], data["link"].split("#")[0]), (200, "lht_tunnel_%d" % number, URL + "/punch/%d" % number))
+        self.assertIn("# lht_tunnel_4\n", self.text())
+        self.post("/api/remove", {"name": "lht_tunnel_3"})
+        self.assertEqual(self.post("/api/phone", {"name": "lht_tunnel_3"})[0], 200)
+        self.post("/api/remove", {"name": "lht_tunnel_4"})
+        self.assertEqual(self.post("/api/phone", {"name": ""})[1]["name"], "lht_tunnel_4")
+        for bad in (None, " ", 0):
+            self.assertEqual(self.post("/api/phone", {"name": bad})[0], 400)
+
     def test_gateway_compose(self):
         self.assertEqual(self.post("/api/gateway-compose")[0], 401)
         self.login()
@@ -695,7 +710,7 @@ class WebTest(unittest.TestCase):
         response, page = self.raw("GET", "/")
         self.assertEqual(response.status, 200)
         self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
-        for path in ("/guide", "/my-ip", "/punch/-/guide", "/punch/-/ip.js", "/punch/-/phone.js", "/punch/-/style.css", "/punch"):
+        for path in ("/guide", "/my-ip", "/punch/-/guide", "/punch/-/guide.js", "/punch/-/ip.js", "/punch/-/phone.js", "/punch/-/style.css", "/punch"):
             self.assertEqual(self.raw("GET", path)[0].status, 200)
         self.assertNotIn(b"laptop<", page)
 
