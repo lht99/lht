@@ -14,7 +14,7 @@ function Wait-For($what, $seconds, [scriptblock]$test) {
     while ((Get-Date) -lt $end) { try { if (& $test) { Write-Host "   ok: $what"; return } } catch { }; Start-Sleep 1 }
     throw "GAVE UP: $what"
 }
-function Ask($path) { Invoke-RestMethod -TimeoutSec 20 "http://127.0.0.1:18900/test/$path" }
+function Ask($path) { Invoke-RestMethod -TimeoutSec 20 "https://punch.example.com/test/$path" }
 function Page($path) { Invoke-RestMethod -TimeoutSec 90 -Method Post -Headers @{ Origin = 'http://127.0.0.1:44360' } -Body '{}' "http://127.0.0.1:44360/api/$path" }
 function Tunnels { "$(& $wg show interfaces)" -split '\s+' }
 function Gone {
@@ -36,11 +36,19 @@ try {
     Wait-For 'WireGuard is there' 60 { Test-Path $wg }
 
     Step 'Gateway for the test'
+    $openssl = @(Get-ChildItem "$env:ProgramFiles\Git\*\bin\openssl.exe", "$env:ProgramFiles\Git\usr\bin\openssl.exe" -ErrorAction SilentlyContinue)[0].FullName
+    Set-Content "$work\ssl.cnf" -Encoding ASCII -Value '[req]', 'distinguished_name=n', 'x509_extensions=x', 'prompt=no', '[n]', 'CN=punch.example.com', '[x]', 'subjectAltName=DNS:punch.example.com', 'basicConstraints=critical,CA:TRUE'
+    $ErrorActionPreference = 'Continue'
+    & $openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$work\ssl.cnf" -keyout "$work\key.pem" -out "$work\cert.pem" 2>$null
+    $ErrorActionPreference = 'Stop'
+    [void](Import-Certificate "$work\cert.pem" -CertStoreLocation Cert:\LocalMachine\Root)
+    $address = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).ifIndex | Select-Object -First 1).IPAddress
+    Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n$address punch.example.com"
     $python = (Get-Command python.exe).Source
-    $server = Start-Process $python -ArgumentList '-X', 'utf8', '-u', "`"$repo\tests\windows_gateway.py`"", "`"$work\gw`"" -PassThru -NoNewWindow -RedirectStandardOutput "$work\gw.out" -RedirectStandardError "$work\gw.log"
-    Wait-For 'gateway answers' 60 { (Invoke-RestMethod 'http://127.0.0.1:18900/healthz').ok }
+    $server = Start-Process $python -ArgumentList '-X', 'utf8', '-u', "`"$repo\tests\windows_gateway.py`"", "`"$work\gw`"", "`"$work\cert.pem`"", "`"$work\key.pem`"" -PassThru -NoNewWindow -RedirectStandardOutput "$work\gw.out" -RedirectStandardError "$work\gw.log"
+    Wait-For 'gateway answers' 60 { (Invoke-RestMethod 'https://punch.example.com/healthz').ok }
     $links = Ask 'new'
-    Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:18900$($links.client.windows_file)" -OutFile "$work\client.zip"
+    Invoke-WebRequest -UseBasicParsing "https://punch.example.com$($links.client.windows_file)" -OutFile "$work\client.zip"
 
     Step 'Client with the PowerShell command'
     powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $links.client.windows | Out-Host
@@ -85,7 +93,7 @@ try {
 
     Step 'Client with Install.cmd of the .zip'
     $links = Ask 'new'
-    Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:18900$($links.client.windows_file)" -OutFile "$work\second.zip"
+    Invoke-WebRequest -UseBasicParsing "https://punch.example.com$($links.client.windows_file)" -OutFile "$work\second.zip"
     Expand-Archive "$work\second.zip" "$work\second"
     '' | cmd.exe /c "$work\second\LHT\Install.cmd" | Out-Host
     Wait-For 'connected with a real handshake' 90 { (Page 'status').connected }

@@ -3,6 +3,7 @@
 Client and gateway are on one computer, so the address of the visitor is that of the computer itself."""
 import json
 from pathlib import Path
+import ssl
 import sys
 import threading
 
@@ -19,11 +20,11 @@ from wgpunch.http import local_ip
 from wgpunch.web import password_hash
 from wgpunch.wg import WireGuard
 
-folder, port, host = Path(sys.argv[1]), 18900, local_ip()
+folder, cert, key, host = Path(sys.argv[1]), sys.argv[2], sys.argv[3], local_ip()
 folder.mkdir(parents=True)
 wg, path = WireGuard("gwtest"), folder / "gwtest.conf"
-config, conf, _ = gateway.create("punch.example.com", "%s:51999" % host, wg, http=port)
-config.update(url="http://127.0.0.1:%d" % port, phone_internet=False, phone_dns="", admin_password=password_hash("right"))
+config, conf, _ = gateway.create("punch.example.com", "%s:51999" % host, wg)
+config.update(phone_internet=False, phone_dns="", admin_password=password_hash("right"))
 config.pop("setup_code", None)
 keep.write_tunnel(path, conf)
 files.save(folder / "server.json", config)
@@ -56,4 +57,8 @@ class Test(handler):
 
 threading.Thread(target=app.phones.watch, daemon=True).start()
 print("ready", json.dumps({"host": host}), flush=True)
-server.HttpServer(("127.0.0.1", port), Test).serve_forever()
+web = server.HttpServer((host, 443), Test)  # The program does not send through loopback, so this is a real address with HTTPS.
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(cert, key)
+web.socket = context.wrap_socket(web.socket, server_side=True)
+web.serve_forever()
