@@ -162,6 +162,12 @@ class LinuxTest(unittest.TestCase):
             count = shown.call_count
             start.run_gateway()
             self.assertEqual(shown.call_count, count)
+            for value, again in (("1", True), ("1", False), ("2", True)):
+                with mock.patch.dict(os.environ, {"RESET_PASSWORD": value}):
+                    start.run_gateway()
+                config = files.load(folder + "/server.json")
+                self.assertEqual("admin_password" not in config, again)
+                files.save(folder + "/server.json", dict(config, admin_password="x"))
 
 
 class Behind:

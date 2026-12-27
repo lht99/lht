@@ -24,6 +24,7 @@ services:
       WG_MODE: "${WG_MODE:-gateway}"        # gateway (mặc định) hoặc client
       # Tên interface; đổi thì tunnel đang chạy được đổi theo.
       WG_NAME: "${WG_NAME:-lht}"
+      RESET_PASSWORD: "${RESET_PASSWORD:-}" # quên mật khẩu: đặt 1 rồi deploy, lấy mã trong log; lần sau đổi số khác
       # Các giá trị dưới chỉ dùng cho lần chạy đầu, sau đó lấy từ ./state
       # gateway:
       DOMAIN: "${DOMAIN:-}"                 # tên miền của Cloudflare Tunnel

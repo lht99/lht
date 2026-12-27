@@ -74,7 +74,7 @@ if [ -n "$PORTAINER" ]; then
       PUNCH_CODE: \"$(value PUNCH_CODE)\""
     else
         SETTINGS="      DOMAIN: \"$(value DOMAIN)\""
-        for key in UDP_PORT HTTP_PORT NETWORK ENDPOINT; do
+        for key in UDP_PORT HTTP_PORT NETWORK ENDPOINT RESET_PASSWORD; do
             [ -z "$(value $key)" ] || SETTINGS="$SETTINGS
       $key: \"$(value $key)\""
         done

@@ -67,6 +67,7 @@ Mọi kết nối của máy sẽ đi qua gateway, trừ mạng LAN. Dừng cont
 | `HTTP_PORT` | `3344` | port cho Cloudflare Tunnel, lần chạy đầu |
 | `NETWORK` | `10.88.88.0/24` | dải VPN, lần chạy đầu |
 | `ENDPOINT` | tự tìm | IP public:port của gateway, lần chạy đầu |
+| `RESET_PASSWORD` | | quên mật khẩu: đặt `1` rồi deploy, lấy mã trong log. Lần sau đổi giá trị khác |
 | `PUNCH_URL`, `PUNCH_CODE` | | client: lấy ở trang quản trị |
 
 `/opt/lht/state` chứa khóa bí mật và cấu hình: hãy sao lưu và giữ kín.

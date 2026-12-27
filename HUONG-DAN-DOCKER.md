@@ -65,7 +65,9 @@ Client cài từ bản trước 1.0.0 dùng đường dẫn cũ, phải cập nh
   Tunnel của gateway không bị tắt khi nâng cấp.
 - **Sao lưu:** chép `/opt/lht/state`. Thư mục này chứa khóa bí mật, không gửi cho ai.
 - **Trùng tên:** đổi `container_name`, tên thư mục dữ liệu và `WG_NAME`, ví dụ `lht2`. Hai gateway trên một máy còn phải khác `HTTP_PORT`, `UDP_PORT`, `NETWORK`.
-- **Quên tên đăng nhập hoặc mật khẩu:** `sudo docker exec lht python -m wgpunch password --reset`
+- **Quên tên đăng nhập hoặc mật khẩu:** thêm `RESET_PASSWORD: "1"` vào `environment`, deploy lại, rồi lấy mã trong log để tạo lại tài khoản.
+  Mỗi giá trị chỉ có tác dụng một lần, nên để lại trong compose cũng được; lần sau đổi thành `"2"`. Hoặc chạy lệnh:
+  `sudo docker exec lht python -m wgpunch password --reset`. Client không bị ảnh hưởng.
 - **Gỡ gateway:** xóa stack, `sudo ip link del lht`, rồi xóa `/opt/lht`. Rule tường lửa còn lại mất khi khởi động lại máy.
 
 ## Phát hành (cho người giữ mã nguồn)
