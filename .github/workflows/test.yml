@@ -82,6 +82,7 @@ jobs:
       - name: The install command of a client, with a real gateway
         run: |
           sudo apt-get update -q && sudo apt-get install -yq wireguard-tools iptables
+          for f in /etc/apparmor.d/*wg-quick*; do [ ! -e "$f" ] || sudo apparmor_parser -R "$f"; done  # As above.
           docker build -q -t lht:test .
           sudo bash tests/install.sh > install.txt 2>&1 || FAILED=1
           cat install.txt

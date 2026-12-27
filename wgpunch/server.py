@@ -95,7 +95,8 @@ class PunchServer:
     def config(self):
         """Current configuration; an added client works without a restart."""
         with self.lock:
-            stamp = os.stat(self.config_path).st_mtime_ns
+            state = os.stat(self.config_path)
+            stamp = state.st_mtime_ns, state.st_size, state.st_ino  # Two changes may come within one tick of the clock.
             if stamp != self._stamp:
                 try:
                     self._config = files.load(self.config_path)

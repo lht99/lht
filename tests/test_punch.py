@@ -129,7 +129,9 @@ class ServerTest(unittest.TestCase):
     def test_removed_client_is_refused_without_restart(self):
         self.assertEqual(self.call()[0], 200)
         self.config["clients"] = {}
+        before = os.stat(self.path)
         files.save(self.path, self.config)
+        os.utime(self.path, ns=(before.st_atime_ns, before.st_mtime_ns))  # Within one tick of the clock.
         self.assertEqual(self.call()[0], 401)
 
     def test_ip(self):
