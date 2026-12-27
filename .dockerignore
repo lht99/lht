@@ -6,3 +6,4 @@ tests
 portainer.yml
 .git
 dist
+.github

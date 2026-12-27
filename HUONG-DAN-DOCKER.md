@@ -40,17 +40,19 @@ Dừng container thì mạng trở lại như cũ. Một máy chỉ chạy một
 - **Quên mật khẩu:** `sudo docker exec lht python -m wgpunch password --reset`
 - **Gỡ gateway:** xóa stack, `sudo ip link del lht`, rồi xóa `/opt/lht`. Rule tường lửa còn lại mất khi khởi động lại máy.
 
-## Phát hành image (cho người giữ mã nguồn)
+## Phát hành (cho người giữ mã nguồn)
 
-Làm trên máy Linux có Docker và buildx, ví dụ VPS.
+GitHub tự test và build, giống wg-suite. Làm một lần: trong repo, Settings → Secrets and variables → Actions, tạo `DOCKERHUB_USERNAME` và
+`DOCKERHUB_TOKEN` (access token Read & Write của Docker Hub). GHCR không cần secret.
 
-1. Docker Hub: tạo repository `lht`, chọn Public hoặc Private. GHCR: package tự được tạo và lúc đầu là Private; muốn công khai thì vào
-   GitHub → Packages → lht → Package settings → Change visibility. Image Private thì máy khác phải `docker login` trước khi kéo.
-2. Đăng nhập bằng access token, không dùng mật khẩu chính:
-   `sudo docker login` và `sudo docker login ghcr.io` (token GitHub loại classic, quyền `write:packages`).
-3. `sudo bash release.sh` đẩy lên cả hai nơi. Chỉ một nơi: `sudo bash release.sh ghcr.io/lht99/lht`.
+Mỗi bản: sửa số trong `VERSION`, commit, rồi gắn thẻ cùng số:
 
-Script build cho Intel/AMD và ARM, đẩy hai tag (số trong file `VERSION` và `latest`), rồi ghi compose đã điền tên image vào `dist/`.
-Bản sau: tăng số trong `VERSION` rồi chạy lại. Script không ghi đè số đã phát hành.
+    git tag v1.0.1
+    git push origin main v1.0.1
+
+GitHub chạy test, gồm punch bằng WireGuard thật qua hai lớp NAT; đạt hết mới đẩy image cho Intel/AMD và ARM lên Docker Hub và GHCR, rồi tạo
+trang Release. GHCR lúc đầu là riêng tư, đổi ở GitHub → Packages → lht → Package settings.
+
+Không dùng GitHub Actions thì chạy trên máy Linux có buildx: `sudo docker login`, `sudo docker login ghcr.io`, rồi `sudo bash release.sh`.
 
 Image không chứa khóa, mật khẩu hay tên miền: chúng chỉ nằm trong `/opt/lht/state` của từng máy. Image công khai thì ai cũng đọc được mã nguồn.

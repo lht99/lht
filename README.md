@@ -69,6 +69,7 @@ port UDP trên gateway. Chỉ dùng IPv4. Không chạy cùng agent khác đang 
 ## Test
 
     python -m unittest discover -s tests -t .
+    sudo bash tests/netns.sh      # Linux: punch bằng WireGuard thật qua hai lớp NAT
 
 ## Giấy phép
 
