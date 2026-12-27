@@ -5,7 +5,7 @@ let busy = false, timer, connected = false;
 async function ask(ip) {
   let name = "";
   try { name = localStorage.getItem("machine") || ""; } catch { /* Private mode. */ }  // Set by the punch page.
-  const res = await fetch("/where", { method: "POST", body: JSON.stringify(ip ? { name, ip } : { name }) }), body = await res.json();
+  const res = await fetch("/punch/-/where", { method: "POST", body: JSON.stringify(ip ? { name, ip } : { name }) }), body = await res.json();
   if (res.ok) return body;
   // This visitor uses IPv6, which says nothing about the IPv4 address that WireGuard uses.
   if (!ip && body.error?.includes("IPv6")) return ask((await (await fetch("https://api.ipify.org")).text()).trim());

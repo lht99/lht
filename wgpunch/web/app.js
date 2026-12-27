@@ -8,7 +8,7 @@ async function call(path, data = {}) {
   try {
     res = await fetch("/api/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
     body = await res.json();
-  } catch { throw new Error("Không nối được tới server. Kiểm tra mạng rồi thử lại."); }
+  } catch { throw new Error("Không nối được tới server. Kiểm tra mạng, hoặc tải lại trang nếu dùng Cloudflare Access."); }
   if (res.status === 401 && path !== "login") show(false);
   if (!res.ok) throw new Error(body.error || "Lỗi HTTP " + res.status);
   return body;

@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SESSION_SECONDS, LINK_SECONDS = 12 * 3600, 30 * 60
 TRIES, TRY_SECONDS = 5, 15 * 60
 PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
-         "/guide": ("guide.html", "text/html"), "/my-ip": ("ip.html", "text/html"), "/ip.js": ("ip.js", "text/javascript"),
+         "/guide": ("guide.html", "text/html"), "/ip": ("ip.html", "text/html"), "/my-ip": ("ip.html", "text/html"), "/ip.js": ("ip.js", "text/javascript"),
          "/punch": ("phone.html", "text/html"), "/phone.js": ("phone.js", "text/javascript")}
 ROOT = os.path.dirname(HERE)
 PARTS = ("wgpunch", "deploy", "windows", "Dockerfile", ".dockerignore", "compose.yml", "healthcheck.py", "docker.sh", "README.md", "HUONG-DAN-DOCKER.md", "VERSION", "LICENSE", "release.sh", ".gitignore", ".gitattributes")
@@ -181,10 +181,10 @@ class Web:
             for old in [k for k, value in self.links.items() if value[1:] == (name, mode, domain)]:
                 del self.links[old]
             self.links[token_hash(code)] = (time.monotonic() + LINK_SECONDS, name, mode, domain)
-        base = "%s/i/%s" % (self.app.config()["url"], code)
+        base = "%s/punch/-/i/%s" % (self.app.config()["url"], code)
         answer = {"mode": mode, "name": name or domain, "minutes": LINK_SECONDS // 60,
-                  "windows": "irm %s/windows.ps1 | iex" % base, "windows_file": "/i/%s/LHT-Windows-%s.zip" % (code, mode),
-                  "docker": "curl -4fsSL %s/docker.sh | sudo bash" % base, "docker_file": "/i/%s/lht-docker-%s.tar.gz" % (code, mode)}
+                  "windows": "irm %s/windows.ps1 | iex" % base, "windows_file": "/punch/-/i/%s/LHT-Windows-%s.zip" % (code, mode),
+                  "docker": "curl -4fsSL %s/docker.sh | sudo bash" % base, "docker_file": "/punch/-/i/%s/lht-docker-%s.tar.gz" % (code, mode)}
         if mode == "client":
             answer["env"] = 'PUNCH_URL: "%s"\nPUNCH_CODE: "%s"' % (self.app.config()["url"], code)
             answer["linux"] = "curl -4fsSL %s/linux.sh | sudo bash" % base

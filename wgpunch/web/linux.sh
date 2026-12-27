@@ -17,7 +17,7 @@ main() {
         apt-get update -q </dev/null && apt-get install -y -q wireguard-tools python3 </dev/null
     fi
     TEMP=$(mktemp -d); trap 'rm -rf "$TEMP"' EXIT
-    curl -4fsSL "@URL@/i/@CODE@/lht-docker-client.tar.gz" | tar -xzf - -C "$TEMP"
+    curl -4fsSL "@URL@/punch/-/i/@CODE@/lht-docker-client.tar.gz" | tar -xzf - -C "$TEMP"
     mv "$TEMP/lht" "$APP"
     mkdir -p "$APP/state"
     sed "s#/opt/lht-client#$APP#g" "$APP/deploy/lht-client.service" > "$UNIT"; chmod 644 "$UNIT"

@@ -14,17 +14,18 @@ STALE_SECONDS = 160    # With keepalive 25 a live connection renews its handshak
 CHECK_SECONDS = 5
 SETTINGS_SECONDS = 60
 RETRY_SECONDS = (5, 10, 20, 40, 60)
+REFUSALS = 3           # So often the gateway has to say that it does not know this client.
 KEPT = ("url", "name", "token", "interface", "listen_port", "server_public_key", "address", "network", "server_address")
 
 
 def enroll(url, code, wg):
     """Use a one-time code. The private key is made here and only its public half is sent."""
     private, public = wg.new_keys()
-    answer = Api(url, None).request("POST", "/enroll", {"code": code, "public_key": public, "app": True})
+    answer = Api(url, None).request("POST", "/punch/-/enroll", {"code": code, "public_key": public, "app": True})
     config = {key: answer[key] for key in KEPT}
     settings = {"internet": True, "dns": "", "endpoint": answer["endpoint"]}
     try:
-        settings = {key: value for key, value in Api(url, answer["token"]).request("POST", "/config", {}).items() if key in settings}
+        settings = {key: value for key, value in Api(url, answer["token"]).request("POST", "/punch/-/config", {}).items() if key in settings}
     except ApiError as exc:  # Asked again every minute.
         log.warning("Chưa lấy được cấu hình: %s", exc)
     config.update(private_key=private, settings=settings)
@@ -59,8 +60,24 @@ class Agent:
         self.api = api or Api(config["url"], config["token"], self.system.mark)
         self.puncher = puncher or Puncher(self.wg)
         self.wake, self.paused, self.public, self.note = threading.Event(), False, "", ""
+        self.refusals, self.removed = 0, False
         if config.get("addresses"):
             http.KNOWN.setdefault(self.api.host, config["addresses"])
+
+    def ask(self, path, body):
+        try:
+            answer = self.api.request("POST", path, body)
+        except ApiError as exc:
+            self.refusals = self.refusals + 1 if exc.status == 401 else self.refusals
+            raise
+        self.refusals = 0
+        return answer
+
+    def leave(self):
+        """Removed on the gateway: without this the machine would send everything into a dead tunnel."""
+        self.removed, self.note = True, "Máy này đã bị xóa trên gateway nên VPN đã tắt, mạng dùng như bình thường. Muốn dùng lại: gỡ rồi cài bằng link mới."
+        log.error("%s", self.note)
+        self.system.down()
 
     def fix_port(self):
         """The server punches to this port, so WireGuard must send from it."""
@@ -79,7 +96,7 @@ class Agent:
         self.fix_port()
         endpoint = None  # Without the tunnel, still try the Endpoint that WireGuard has.
         try:
-            answer = self.api.request("POST", "/punch", {"port": self.config["listen_port"]})
+            answer = self.ask("/punch", {"port": self.config["listen_port"]})
             endpoint, self.public = answer["server_endpoint"], answer["your_endpoint"]
             self.system.probe = endpoint.rpartition(":")[0]  # Another VPN may carry 1.1.1.1.
             log.info("Địa chỉ public của máy này: %s", self.public)
@@ -94,16 +111,17 @@ class Agent:
         """What the admin page says about this client: everything through the server or not, DNS, endpoint."""
         if not self.system.manages:
             return
-        answer = self.api.request("POST", "/config", {})
+        answer = self.ask("/punch/-/config", {})
         settings = {key: answer[key] for key in ("internet", "dns", "endpoint")}
         addresses = http.KNOWN.get(getattr(self.api, "host", ""), self.config.get("addresses"))
         if settings == self.config.get("settings") and addresses == self.config.get("addresses"):
             return
         changed = settings != self.config.get("settings")
-        self.config.update(settings=settings, addresses=addresses)
+        config = dict(self.config, settings=settings, addresses=addresses)
         if changed:
             log.info("Cấu hình mới: %s, DNS %s", "đi hết qua server" if settings["internet"] else "chỉ dải VPN", settings["dns"] or "(không)")
-            self.system.apply(self.config)
+            self.system.apply(config)  # Remembered only when it worked, so that a failure is tried again.
+        self.config.update(config)
         if self.save:
             self.save(self.config)
 
@@ -116,6 +134,18 @@ class Agent:
                 self.wake.wait(CHECK_SECONDS)
                 self.wake.clear()
                 continue
+            if self.system.manages and self.refusals >= REFUSALS and not self.removed:
+                self.leave()
+            if self.removed:
+                self.wake.wait(SETTINGS_SECONDS)
+                self.wake.clear()
+                try:
+                    self.ask("/punch/-/config", {})
+                    self.system.up(self.config)
+                    self.removed, self.note = False, ""
+                except (ApiError, WgError):
+                    pass
+                continue
             try:
                 if time.monotonic() - asked > SETTINGS_SECONDS:
                     asked = time.monotonic()
@@ -123,6 +153,8 @@ class Agent:
                         self.pull()
                     except ApiError as exc:
                         log.warning("Chưa lấy được cấu hình: %s", exc)
+                        if exc.status == 401:
+                            asked = float("-inf")  # Make sure soon.
                 current, probe = self.system.local(), self.system.probe
                 if current and current != network:
                     log.info("Đổi mạng: %s → %s", network, current)
@@ -140,6 +172,11 @@ class Agent:
                 self.note = str(exc)
                 log.warning("%s", exc)
                 pause = 10
+                if self.system.manages:
+                    try:
+                        self.system.up(self.config)  # Somebody removed the interface.
+                    except WgError as again:
+                        log.warning("%s", again)
             if self.wake.wait(pause):
                 self.wake.clear()
                 moved = True

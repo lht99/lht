@@ -16,7 +16,7 @@ QUIET_SECONDS = 30     # Clients send a keepalive every 25 seconds.
 SESSION_SECONDS = 180
 EGRESS_SECONDS = 1800
 ATTEMPTS = 45          # 90 seconds, enough to go to the WireGuard app; browsers stop pages meanwhile.
-WINDOW, PER_VISITOR, CLAIMED = 60, 40, 120
+WINDOW, PER_VISITOR, CLAIMED = 60, 40, 600
 
 
 class Phones:

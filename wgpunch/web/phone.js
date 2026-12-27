@@ -7,7 +7,7 @@ let running = false, connected = false, ip;
 async function call() {
   let res, body;
   try {
-    res = await fetch("/phone", { method: "POST", body: JSON.stringify(ip ? { name, ip } : { name }) });
+    res = await fetch("/punch/-/phone", { method: "POST", body: JSON.stringify(ip ? { name, ip } : { name }) });
     body = await res.json();
   } catch { throw new Error("Không nối được tới server. Kiểm tra mạng rồi thử lại."); }
   if (res.ok) return body;

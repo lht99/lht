@@ -36,6 +36,8 @@ on cli ip route add default via 192.168.1.1; on natc ip route add default via 8.
 on gw ip route add default via 10.0.0.1; on natg ip route add default via 1.1.1.254
 for n in natc inet natg; do on $n sysctl -qw net.ipv4.ip_forward=1; done
 for n in natc natg; do
+    # Like every router: nothing from the Internet for itself. Otherwise the first packet of a punch takes the port.
+    on $n iptables -A INPUT -i wan -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP
     on $n iptables -P FORWARD DROP; on $n iptables -A FORWARD -i lan -j ACCEPT
     on $n iptables -A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
     on $n iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
@@ -57,8 +59,12 @@ ask /api/create-password "{\"code\":\"$CODE\",\"password\":\"only for this test\
 
 step "Client: enrol, punch, everything through the gateway"
 CODE=$(ask /api/link '{"name":"ci","mode":"client"}' | get env | sed -n 's/^PUNCH_CODE: "\(.*\)"/\1/p')
-on cli env STATE_DIR="$W/cli" WG_MODE=client PUNCH_URL=$URL PUNCH_CODE="$CODE" bash -c 'mkdir -p "$STATE_DIR"; exec python3 -m wgpunch.start' > "$W/cli.log" 2>&1 &
-CLIENT=$!
+client() {
+    on cli env STATE_DIR="$W/cli" WG_MODE=client PUNCH_URL=$URL PUNCH_CODE="$CODE" bash -c 'mkdir -p "$STATE_DIR"; exec python3 -m wgpunch.start' >> "$W/cli.log" 2>&1 &
+    CLIENT=$!
+}
+restored() { ! on cli ip link show lht 2>/dev/null && ! on cli ip rule | grep -qE '^3088[01]:' && [ "$(on cli curl -4s -m 5 --cacert "$W/cert" $URL/ip | get ip)" = 8.8.4.4 ]; }
+client
 until_ok 60 on cli ping -c1 -W1 10.88.88.1
 on gw wg show lht endpoints | grep '8\.8\.4\.4:5182'
 on cli ping -c2 -W2 9.9.9.9 >/dev/null
@@ -73,18 +79,23 @@ until_ok 45 on gw iptables -t nat -C POSTROUTING -s 10.88.88.0/24 -o eth0 -j MAS
 
 step "Client stops: the network is as before"
 pkill -TERM -f 'python3 -m wgpunch.start' -P "$CLIENT" || kill -TERM "$CLIENT"
-until_ok 20 bash -c '! ip netns exec cli ip link show lht'
-if on cli ip rule | grep -E '^3088[01]:'; then echo "rules left"; exit 1; fi
-[ "$(on cli curl -4s --cacert "$W/cert" $URL/ip | get ip)" = 8.8.4.4 ]
+until_ok 20 restored
+
+step "Client starts again without a code, then is removed on the gateway"
+client
+until_ok 60 on cli ping -c1 -W1 10.88.88.1
+ask /api/remove '{"name":"ci"}'; echo
+until_ok 60 restored
+pkill -TERM -f 'python3 -m wgpunch.start' -P "$CLIENT" || kill -TERM "$CLIENT"
 
 step "Phone: open the page, then switch WireGuard on"
 ask /api/phone '{"name":"phone"}' | get conf | grep -v '^DNS' > "$W/phone.conf"; chmod 600 "$W/phone.conf"
-[ "$(ask /phone '{"name":"phone"}' | get connected)" = False ]
+[ "$(ask /punch/-/phone '{"name":"phone"}' | get connected)" = False ]
 sleep 3
 on cli wg-quick up "$W/phone.conf" 2>/dev/null
 until_ok 40 on cli ping -c1 -W1 10.88.88.1
 on cli ping -c2 -W2 9.9.9.9 >/dev/null
-ask /where '{"name":"phone"}' | tee "$W/where"; echo
+ask /punch/-/where '{"name":"phone"}' | tee "$W/where"; echo
 [ "$(get vpn < "$W/where")" = True ] && [ "$(get connected < "$W/where")" = True ]
 on cli wg-quick down "$W/phone.conf" 2>/dev/null
 echo "ALL GOOD"

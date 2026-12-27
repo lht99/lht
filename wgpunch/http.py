@@ -10,7 +10,9 @@ from urllib.parse import urlsplit
 
 
 class ApiError(Exception):
-    pass
+    def __init__(self, message, status=0):
+        super().__init__(message)
+        self.status = status
 
 
 def outside(sock, mark):
@@ -102,7 +104,7 @@ class Api:
         except ValueError:
             raise ApiError("HTTP %d, phản hồi không phải của server punch (tunnel tắt, hoặc bị Cloudflare chặn?)" % status)
         if status != 200:
-            raise ApiError("HTTP %d: %s" % (status, data.get("error")))
+            raise ApiError("HTTP %d: %s" % (status, data.get("error")), status)
         return data
 
 

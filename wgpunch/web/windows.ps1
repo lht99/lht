@@ -8,7 +8,7 @@
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         New-Item -ItemType Directory -Force $dir | Out-Null
         icacls $dir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null
-        Invoke-WebRequest -UseBasicParsing '@URL@/i/@CODE@/LHT-Windows-@MODE@.zip' -OutFile "$dir\package.zip"
+        Invoke-WebRequest -UseBasicParsing '@URL@/punch/-/i/@CODE@/LHT-Windows-@MODE@.zip' -OutFile "$dir\package.zip"
         Expand-Archive -LiteralPath "$dir\package.zip" -DestinationPath $dir
         powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$dir\LHT\Install.ps1"
     } catch { Write-Host "LOI: $($_.Exception.Message)" -ForegroundColor Red }

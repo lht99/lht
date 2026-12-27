@@ -31,18 +31,42 @@ SECURITY = {
 }
 
 
-def visitor_ip(remote, header, trusted, claimed=None):
-    """Public IPv4 of the visitor. The header only counts when cloudflared delivered the request.
+# Everything that phones, clients and installers need lies below this path, so that Cloudflare Access can
+# close the rest: only /punch and /ip have to stay open. "-" is not used as the name of a client.
+PUBLIC = "/punch/-/"
+OPEN = re.compile(r"style\.css|phone\.js|ip\.js|guide|phone|where|config|enroll|i/[A-Za-z0-9_-]{32}/[A-Za-z0-9.-]+")
 
-    A phone's browser may be on IPv6, which says nothing about IPv4. Only then its own claim is used."""
+
+def route(path):
+    """The inner path of a request. Below PUBLIC only what is meant to be open; the admin page never is."""
+    path = path.split("?", 1)[0]
+    if path.startswith(PUBLIC):
+        rest = path[len(PUBLIC):]
+        return "/" + rest if OPEN.fullmatch(rest) else ""
+    if re.fullmatch(r"/punch/[A-Za-z0-9_.-]{0,40}", path):
+        return "/punch"
+    return path
+
+
+def visitor(remote, header, trusted):
+    """Address of the visitor. The header only counts when cloudflared delivered the request."""
     if remote not in trusted:
         raise Refused(403, "request did not come from cloudflared")
     if not header:
         raise Refused(400, "CF-Connecting-IP missing: open the tunnel hostname, not the local port")
     try:
-        ip = ipaddress.ip_address(header.strip())
+        return ipaddress.ip_address(header.strip())
     except ValueError:
         raise Refused(400, "invalid CF-Connecting-IP")
+
+
+def limit_key(ip):
+    """One home or phone has a whole /64 of IPv6 addresses."""
+    return str(ip) if ip.version == 4 else str(ipaddress.ip_network((ip, 64), strict=False))
+
+
+def public_ipv4(ip, claimed=None):
+    """For WireGuard. A browser on IPv6 says nothing about IPv4; only then its own claim is used."""
     if ip.version == 6 and isinstance(claimed, str):
         try:
             ip = ipaddress.IPv4Address(claimed)
@@ -121,9 +145,11 @@ def make_handler(app):
             self.end_headers()
             self.wfile.write(body)
 
+        def visitor(self):
+            return visitor(self.client_address[0], self.headers.get("CF-Connecting-IP"), app.config()["trusted_proxies"])
+
         def ip(self, claimed=None):
-            return visitor_ip(self.client_address[0], self.headers.get("CF-Connecting-IP"),
-                              app.config()["trusted_proxies"], claimed)
+            return public_ipv4(self.visitor(), claimed)
 
         def body(self):
             """Read once, before any refusal: closing with unread data can lose the answer."""
@@ -164,19 +190,19 @@ def make_handler(app):
 
         def do_GET(self):
             def work():
-                if self.path == "/healthz":
+                path = route(self.path)
+                if path == "/healthz":
                     return {"ok": True}
-                if self.path == "/ip":
+                if path == "/ip" and "text/html" not in self.headers.get("Accept", ""):  # curl
                     ip = self.ip()
                     return {"ip": ip, "vpn": app.phones.own(ip)}
-                path = "/punch" if re.fullmatch(r"/punch/[A-Za-z0-9_.-]{0,40}", self.path) else self.path
                 if path in PAGES:
-                    self.ip()
+                    self.visitor()
                     name, kind = PAGES[path]
                     return asset(name).encode("utf-8"), kind + "; charset=utf-8"
-                link = re.fullmatch(r"/i/([A-Za-z0-9_-]{32})/([A-Za-z0-9.-]+)", self.path)
+                link = re.fullmatch(r"/i/([A-Za-z0-9_-]{32})/([A-Za-z0-9.-]+)", path)
                 if link:
-                    self.ip()
+                    self.visitor()
                     return app.web.download(*link.groups())
                 raise Refused(404, "not found")
             self.answer(work)
@@ -185,40 +211,37 @@ def make_handler(app):
             self.data = None
 
             def work():
-                self.body()
-                if self.path == "/enroll":
-                    ip, data = self.ip(), self.body()
+                data, path = self.body(), route(self.path)
+                if path == "/enroll":
+                    ip = self.visitor()
                     client = app.web.enroll(data.get("code"), data.get("public_key"), data.get("app"))
                     log.info("Đã thêm client %s qua link cài, từ %s", client["name"], ip)
                     return client
-                if self.path.startswith("/api/"):
-                    return self.api()
-                if self.path in ("/phone", "/where"):
+                if path.startswith("/api/"):
+                    return self.api(path)
+                if path in ("/phone", "/where"):
                     if self.headers.get("Origin") != app.config()["url"]:
                         raise Refused(403, "Yêu cầu không đến từ trang này")
-                    data = self.body()
-                    claimed = data.get("ip")
-                    ip = self.ip(claimed)
-                    visitor = self.headers["CF-Connecting-IP"].strip()
-                    app.phones.limit(visitor, visitor != ip)
-                    if self.path == "/where":
-                        return dict(app.phones.where(data.get("name"), ip), ipv6=":" in visitor)
+                    source, ip = self.visitor(), self.ip(data.get("ip"))
+                    app.phones.limit(limit_key(source), source.version == 6)
+                    if path == "/where":
+                        return dict(app.phones.where(data.get("name"), ip), ipv6=source.version == 6)
                     return app.phones.call(data.get("name"), ip)
-                if self.path not in ("/punch", "/config"):
+                if path not in ("/punch", "/config"):
                     raise Refused(404, "not found")
                 name, key = app.authenticate(self.headers.get("Authorization"))
-                if self.path == "/config":
-                    self.ip()
+                if path == "/config":
+                    self.visitor()
                     return app.web.client_config(name)
-                return app.punch(name, key, self.ip(), self.body().get("port"))
+                return app.punch(name, key, self.ip(), data.get("port"))
             self.answer(work)
 
-        def api(self):
-            ip = self.ip()
+        def api(self, path):
+            ip = limit_key(self.visitor())
             if self.headers.get("Origin") != app.config()["url"]:
                 raise Refused(403, "Yêu cầu không đến từ trang này")
             data = self.body()
-            if self.path == "/api/login":
+            if path == "/api/login":
                 try:
                     session = app.web.login(ip, data.get("password"))
                 except Refused as exc:
@@ -226,23 +249,23 @@ def make_handler(app):
                     raise
                 log.info("Đăng nhập từ %s", ip)
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
-            if self.path == "/api/first":
+            if path == "/api/first":
                 return {"first": not app.config().get("admin_password")}
-            if self.path == "/api/create-password":
+            if path == "/api/create-password":
                 session = app.web.change_password(ip, data.get("code"), data.get("password"), "setup_code")
                 log.info("Đã tạo mật khẩu quản trị, từ %s", ip)
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
             key = app.web.session(self.headers.get("Cookie"))
-            if self.path == "/api/logout":
+            if path == "/api/logout":
                 app.web.sessions.pop(key, None)
                 return {"ok": True}, "application/json", "; Max-Age=0"
-            if self.path == "/api/password":
+            if path == "/api/password":
                 session = app.web.change_password(ip, data.get("old"), data.get("new"))
                 log.info("Đã đổi mật khẩu trang quản trị, từ %s", ip)
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
-            answer = app.web.api(self.path, data)
-            if self.path not in ("/api/status", "/api/punch-qr") and data:
-                log.info("Trang quản trị (%s): %s %s", ip, self.path, data.get("name"))
+            answer = app.web.api(path, data)
+            if path not in ("/api/status", "/api/punch-qr") and data:
+                log.info("Trang quản trị (%s): %s %s", ip, path, data.get("name"))
             return answer
 
     return Handler

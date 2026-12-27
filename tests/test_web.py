@@ -59,9 +59,9 @@ class WebTest(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-    def raw(self, method, path, body=None, ip="8.8.4.4", origin=URL):
+    def raw(self, method, path, body=None, ip="8.8.4.4", origin=URL, accept="*/*"):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        headers = {"CF-Connecting-IP": ip, "Origin": origin}
+        headers = {"CF-Connecting-IP": ip, "Origin": origin, "Accept": accept}
         if self.cookie:
             headers["Cookie"] = "a=b; " + self.cookie
         connection.request(method, path, None if body is None else json.dumps(body), headers)
@@ -136,11 +136,11 @@ class WebTest(unittest.TestCase):
     def test_enroll_once_then_punch_then_remove(self):
         self.login()
         code = self.link()
-        response, script = self.raw("GET", "/i/%s/windows.ps1" % code)
+        response, script = self.raw("GET", "/punch/-/i/%s/windows.ps1" % code)
         self.assertEqual(response.status, 200)
         self.assertIn(code.encode(), script)
         self.assertNotRegex(script, rb"@[A-Z]+@")
-        _, archive = self.raw("GET", "/i/%s/lht-docker-client.tar.gz" % code)
+        _, archive = self.raw("GET", "/punch/-/i/%s/lht-docker-client.tar.gz" % code)
         names = tarfile.open(fileobj=io.BytesIO(archive)).getnames()
         self.assertIn("lht/wgpunch/client.py", names)
         self.assertIn("lht/.env", names)
@@ -150,7 +150,7 @@ class WebTest(unittest.TestCase):
         status, client = self.post("/enroll", {"code": code, "public_key": NEW})
         self.assertEqual((status, client["address"], client["listen_port"]), (200, "10.88.88.3/24", 51822))
         self.assertEqual(self.post("/enroll", {"code": code, "public_key": "D" * 42 + "A="})[0], 404)
-        self.assertEqual(self.raw("GET", "/i/%s/windows.ps1" % code)[0].status, 404)
+        self.assertEqual(self.raw("GET", "/punch/-/i/%s/windows.ps1" % code)[0].status, 404)
         self.assertTrue(self.text().startswith(CONF))
         self.assertIn("PublicKey = %s\nAllowedIPs = 10.88.88.3/32" % NEW, self.text())
         self.assertNotIn(client["token"], json.dumps(files.load(self.path)))
@@ -161,9 +161,9 @@ class WebTest(unittest.TestCase):
     def test_new_link_replaces_old_and_names_are_checked(self):
         self.login()
         first, second = self.link(), self.link()
-        self.assertEqual(self.raw("GET", "/i/%s/linux.sh" % first)[0].status, 404)
-        self.assertEqual(self.raw("GET", "/i/%s/docker.sh" % second)[0].status, 200)
-        self.assertEqual(self.raw("GET", "/i/%s/server.json" % second)[0].status, 404)
+        self.assertEqual(self.raw("GET", "/punch/-/i/%s/linux.sh" % first)[0].status, 404)
+        self.assertEqual(self.raw("GET", "/punch/-/i/%s/docker.sh" % second)[0].status, 200)
+        self.assertEqual(self.raw("GET", "/punch/-/i/%s/server.json" % second)[0].status, 404)
         for name, status in (("laptop", 409), ("a b", 400), ("x\n[Peer]", 400), (None, 400)):
             self.assertEqual(self.post("/api/link", {"name": name})[0], status)
 
@@ -222,9 +222,9 @@ class WebTest(unittest.TestCase):
         _, archive = self.raw("GET", data["windows_file"])
         with zipfile.ZipFile(io.BytesIO(archive)) as package:
             self.assertEqual(json.loads(package.read("LHT/punch.json")), {"mode": "gateway", "domain": "gw2.example.com"})
-        code = data["docker_file"].split("/")[2]
+        code = data["docker_file"].split("/")[4]
         self.assertEqual(self.post("/enroll", {"code": code, "public_key": NEW})[0], 404)
-        self.assertEqual(self.raw("GET", "/i/%s/LHT-Windows-client.zip" % code)[0].status, 404)
+        self.assertEqual(self.raw("GET", "/punch/-/i/%s/LHT-Windows-client.zip" % code)[0].status, 404)
 
     def test_first_password_needs_the_code(self):
         self.assertEqual(self.post("/api/first"), (200, {"first": False}))
@@ -256,7 +256,7 @@ class WebTest(unittest.TestCase):
     def test_windows_package_and_its_config(self):
         self.login()
         code = self.link()
-        _, data = self.raw("GET", "/i/%s/LHT-Windows-client.zip" % code)
+        _, data = self.raw("GET", "/punch/-/i/%s/LHT-Windows-client.zip" % code)
         with zipfile.ZipFile(io.BytesIO(data)) as package:
             self.assertEqual(json.loads(package.read("LHT/punch.json")), {"mode": "client", "url": URL, "code": code})
             self.assertIn("LHT/Install.cmd", package.namelist())
@@ -329,9 +329,32 @@ class WebTest(unittest.TestCase):
         response, page = self.raw("GET", "/")
         self.assertEqual(response.status, 200)
         self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
-        for path in ("/guide", "/my-ip", "/ip.js", "/phone.js", "/punch"):
+        for path in ("/guide", "/my-ip", "/punch/-/guide", "/punch/-/ip.js", "/punch/-/phone.js", "/punch/-/style.css", "/punch"):
             self.assertEqual(self.raw("GET", path)[0].status, 200)
         self.assertNotIn(b"laptop<", page)
+
+    def test_only_public_things_below_punch(self):
+        self.login()
+        for path in ("app.js", "", "api/status", "../", "../app.js", "healthz", "my-ip/", "i/x/docker.sh"):
+            self.assertEqual(self.raw("GET", "/punch/-/" + path)[0].status, 404, path)
+        for path in ("status", "link", "login", "remove"):
+            self.assertEqual(self.post("/punch/-/api/" + path, {"name": "laptop"})[0], 404)
+        self.assertEqual(self.text(), CONF)
+        for page in ("/punch/laptop", "/ip", "/punch/-/guide"):  # Below Access they may load nothing else.
+            html = self.raw("GET", page, accept="text/html")[1].decode()
+            loaded = re.findall(r'(?:src|stylesheet" href)="([^"]+)"', html)
+            self.assertTrue(loaded and all(u.startswith("/punch/-/") for u in loaded), loaded)
+            for url in loaded:
+                self.assertEqual(self.raw("GET", url)[0].status, 200)
+
+    def test_ipv6_visitors_get_pages_and_can_sign_in(self):
+        v6 = "2606:4700::1111"
+        for path in ("/", "/punch/laptop?x=1", "/punch/-/phone.js"):
+            self.assertEqual(self.raw("GET", path, ip=v6)[0].status, 200)
+        for end in range(5):
+            self.assertEqual(self.post("/api/login", {"password": "no"}, ip="2606:4700::%d" % end)[0], 403)
+        self.assertEqual(self.post("/api/login", {"password": "right"}, ip=v6)[0], 429)  # The same /64.
+        self.assertEqual(self.post("/api/login", {"password": "right"}, ip="2606:4700:0:1::1")[0], 200)
 
     def test_without_peer_keeps_the_rest(self):
         extra = CONF + "\n# other\n[Peer]\nPublicKey = %s\nAllowedIPs = 10.88.88.9/32\n" % NEW

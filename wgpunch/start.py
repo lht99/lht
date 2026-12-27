@@ -95,15 +95,15 @@ def run_client():
     config = files.load(CLIENT)
     wg = WireGuard(config["interface"])
     system = linux.LinuxClient(wg)
-
-    def end(*_):
-        raise SystemExit
-    signal.signal(signal.SIGTERM, end)
     try:
         system.up(config)
         Agent(config, wg, system=system, save=lambda new: files.save(CLIENT, new)).run()
     finally:
         system.down()  # Otherwise the machine would keep sending into a dead tunnel.
+
+
+def end(*_):
+    raise SystemExit
 
 
 def main():
@@ -112,6 +112,8 @@ def main():
     mode = setting("WG_MODE", "gateway", "gateway|client")
     if os.path.exists(CLIENT if mode == "gateway" else SERVER):
         sys.exit("Thư mục dữ liệu thuộc chế độ kia. Dùng thư mục khác hoặc sửa WG_MODE.")
+    # Process 1 of a container ignores the signal otherwise, and is killed after a delay.
+    signal.signal(signal.SIGTERM, end)
     log.info("Chế độ %s", mode)
     try:
         run_gateway() if mode == "gateway" else run_client()

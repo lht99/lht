@@ -31,6 +31,22 @@ Log báo `ip_forward` chưa bật thì chạy trên máy chủ:
 Toàn bộ mạng của máy đi qua gateway, trừ LAN. SSH từ Internet vào máy đó sẽ mất, nên hãy cài khi vào được máy qua LAN.
 Dừng container thì mạng trở lại như cũ. Một máy chỉ chạy một chế độ với một thư mục dữ liệu.
 
+## Khóa trang quản trị bằng Cloudflare Access
+
+Chỉ `/punch` và `/ip` cần mở cho mọi người. Phần còn lại (trang chủ, `/api`) nên bắt đăng nhập Cloudflare trước, rồi mới tới mật khẩu của LHTunnel.
+Trong Cloudflare One (Zero Trust) → Access → Applications, tạo ba ứng dụng loại **Self-hosted**, cùng hostname của gateway:
+
+| Ứng dụng | Path | Policy |
+|---|---|---|
+| LHT punch | `punch` | Action **Bypass**, Include **Everyone** |
+| LHT ip | `ip` | Action **Bypass**, Include **Everyone** |
+| LHT admin | để trống | Action **Allow**, Include **Emails**: email của bạn |
+
+Tạo hai ứng dụng Bypass **trước**, để điện thoại và client không bị chặn. Đường dẫn cụ thể hơn được ưu tiên và gồm cả đường dẫn con, nên
+`/punch/3` và `/punch/-/...` (client, link cài) đều mở. Kiểm tra bằng cửa sổ ẩn danh: `/punch` và `/ip` mở được, trang chủ hiện đăng nhập Cloudflare.
+
+Client cài từ bản trước 1.0.0 dùng đường dẫn cũ, phải cập nhật trước khi bật khóa.
+
 ## Nâng cấp, sao lưu, gỡ
 
 - **Nâng cấp:** Portainer: mở stack → Update the stack, bật Re-pull image. Dòng lệnh: `docker compose pull && docker compose up -d`.

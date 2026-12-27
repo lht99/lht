@@ -1,4 +1,5 @@
 """Both modes on Linux and Windows, with fake system commands and the real punch server."""
+import ipaddress
 import json
 import os
 import sys
@@ -177,7 +178,7 @@ class Behind:
         files.save(self.path, config)
         self.app = server.PunchServer(self.path, puncher(LiveWg()))
         handler = server.make_handler(self.app)
-        handler.ip = lambda h, claimed=None: "8.8.4.4"
+        handler.visitor = lambda h: ipaddress.ip_address("8.8.4.4")
         web = server.HttpServer(("127.0.0.1", 0), handler)
         self.url = "http://127.0.0.1:%d" % web.server_address[1]
         files.save(self.path, dict(config, url=self.url))
@@ -219,6 +220,52 @@ class EnrollTest(unittest.TestCase):
         self.assertTrue(saved)
         self.assertTrue(agent.connect())
         self.assertEqual(agent.public, "8.8.4.4:51821")
+
+
+    def test_removed_client_gets_its_network_back(self):
+        behind, wg = Behind(self), ClientWg()
+        config = client.enroll(behind.url, behind.code(), wg)
+        calls, system = [], client.System(wg)
+        system.manages, system.local = True, lambda: "192.168.1.2"
+        system.apply, system.down, system.up = (lambda c: calls.append("apply")), (lambda: calls.append("down")), (lambda c: calls.append("up"))
+        agent = client.Agent(config, wg, puncher=puncher(wg), system=system)
+        config = files.load(behind.path)
+        kept = config["clients"].pop("pc")
+        files.save(behind.path, config)
+        with mock.patch.multiple(client, CHECK_SECONDS=0.01, RETRY_SECONDS=(0.01,)):
+            threading.Thread(target=agent.run, daemon=True).start()
+
+            def wait(test):
+                end = time.time() + 5
+                while not test() and time.time() < end:
+                    agent.wake.set()
+                    time.sleep(0.02)
+                self.assertTrue(test())
+            wait(lambda: agent.removed)
+            self.assertEqual(calls, ["down"])
+            self.assertIn("đã bị xóa", agent.note)
+            config["clients"]["pc"] = kept
+            files.save(behind.path, config)
+            wait(lambda: not agent.removed)
+            self.assertEqual(calls, ["down", "up"])
+            agent.paused = True
+
+    def test_failed_change_is_tried_again(self):
+        behind, wg = Behind(self), ClientWg()
+        config = client.enroll(behind.url, behind.code(), wg)
+        system, tried = client.System(wg), []
+
+        def apply(new):
+            tried.append(new["settings"]["internet"])
+            if len(tried) == 1:
+                raise WgError("busy")
+        system.manages, system.apply = True, apply
+        agent = client.Agent(config, wg, puncher=puncher(wg), system=system)
+        behind.app.web.save_client("pc", False, "")
+        with self.assertRaises(WgError):
+            agent.pull()
+        agent.pull()
+        self.assertEqual((tried, agent.config["settings"]["internet"]), ([False, False], False))
 
 
 @unittest.skipUnless(os.name == "nt", "Windows only")

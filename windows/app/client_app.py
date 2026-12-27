@@ -176,7 +176,7 @@ class App:
         if path == "/api/status":
             return self.status()
         if path == "/api/code" and self.agent is None:
-            found = re.search(r"(https://[A-Za-z0-9.-]+)/i/([A-Za-z0-9_-]{32})(?:/|\s|$)", str(data.get("link")))
+            found = re.search(r"(https://[A-Za-z0-9.-]+)(?:/punch/-)?/i/([A-Za-z0-9_-]{32})(?:/|\s|$)", str(data.get("link")))
             if not found:
                 raise ValueError("Link không đúng. Chép cả lệnh hoặc link cài từ trang quản trị.")
             self.enroll(*found.groups())
