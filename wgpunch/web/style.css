@@ -36,3 +36,4 @@ ol, ul.dots { margin: 0; padding-left: 22px; } ol li, ul.dots li { border: 0; pa
 a.button.plain { background: none; color: var(--main); border: 1px solid var(--line); margin-top: 10px; } #first { max-width: 460px; }
 nav strong { padding: 8px 12px; color: var(--main); }
 .ip { font-size: 1.6rem; font-weight: 700; overflow-wrap: anywhere; } .ip:empty { display: none; }
+details p, details ol { margin-top: 10px; }

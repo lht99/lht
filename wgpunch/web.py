@@ -104,7 +104,16 @@ class Web:
 
     # Sign in
 
-    def check(self, ip, password, field="admin_password"):
+    def username(self):
+        return self.app.config().get("admin_user", "admin")
+
+    @staticmethod
+    def clean_username(name):
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._@-]{1,64}", name):
+            raise Refused(400, "Tên đăng nhập chỉ gồm chữ không dấu, số và . _ - @")
+        return name
+
+    def check(self, ip, password, field="admin_password", username=None):
         """The stored hash when the password (or the code for the first password) is right."""
         with self.lock:
             self._clean()
@@ -118,6 +127,10 @@ class Web:
             raise Refused(403, "Chưa tạo mật khẩu" if field == "admin_password" else "Mật khẩu đã được tạo, hãy đăng nhập")
         with self.hashing:
             good = isinstance(password, str) and hmac.compare_digest(password_hash(password, stored.split("$")[0]), stored)
+        if username is not None:  # Checked together, so that nobody learns which one was wrong.
+            same = isinstance(username, str) and username.strip().lower() == self.username().lower()
+            if not (good and same):
+                raise Refused(403, "Sai tên đăng nhập hoặc mật khẩu")
         if not good:
             raise Refused(403, "Sai mật khẩu" if field == "admin_password" else "Sai mã cài đặt")
         with self.lock:
@@ -130,11 +143,12 @@ class Web:
             self.sessions[token_hash(session)] = (time.monotonic() + SESSION_SECONDS, stored)
         return session
 
-    def login(self, ip, password):
-        return self.new_session(self.check(ip, password))
+    def login(self, ip, username, password):
+        return self.new_session(self.check(ip, password, username=username))
 
-    def change_password(self, ip, old, new, field="admin_password"):
-        """Every session ends; the caller gets a new one. The first time `old` is the code."""
+    def change_password(self, ip, username, old, new, field="admin_password"):
+        """Name and password. Every session ends; the caller gets a new one. The first time `old` is the code."""
+        username = self.clean_username(username)
         if not isinstance(new, str) or not 10 <= len(new) <= 200:
             raise Refused(400, "Mật khẩu mới phải từ 10 ký tự")
         self.check(ip, old, field)
@@ -142,7 +156,7 @@ class Web:
             stored = password_hash(new)
         with self.peers.lock:
             config = files.load(self.app.config_path)
-            config["admin_password"] = stored
+            config.update(admin_user=username, admin_password=stored)
             config.pop("setup_code", None)
             files.save(self.app.config_path, config)
         return self.new_session(stored)
@@ -300,7 +314,7 @@ class Web:
                 own = self.settings(client["name"])
                 client.update(internet=own["internet"], dns=own["dns"])
                 client["punch"] = None if client["agent"] or client["missing"] else self.punch_link(client["address"])
-            return {"interface": config["interface"], "endpoint": config["endpoint"], "now": int(time.time()), "clients": clients}
+            return {"interface": config["interface"], "endpoint": config["endpoint"], "username": self.username(), "now": int(time.time()), "clients": clients}
         if path == "/api/link":
             return self.new_link(data.get("name"), data.get("mode", "client"), data.get("domain"))
         if path == "/api/phone":
@@ -309,6 +323,9 @@ class Web:
             return self.save_client(data.get("name"), data.get("internet"), data.get("dns"))
         if path == "/api/new-qr":
             return self.phone(data.get("name"), again=True)
+        if path == "/api/firewall":
+            network = self.peers.network()
+            return {"udp": self.peers.wg.listen_port(), "subnet": str(network.network_address), "mask": str(network.netmask)}
         if path == "/api/settings":
             return self.save_settings(data) if data else self.settings()
         if path == "/api/remove":

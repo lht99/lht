@@ -12,7 +12,7 @@ def password(config, path, reset):
         sys.exit("Mật khẩu quản trị đã có. Quên thì chạy lại với --reset")
     code = new_setup_code(config)
     files.save(path, config)
-    print("Tạo mật khẩu quản trị tại: %s/#ma=%s" % (config["url"], code))
+    print("Tạo tài khoản quản trị tại: %s/#ma=%s" % (config["url"], code))
 
 
 def main():

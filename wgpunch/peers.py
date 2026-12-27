@@ -60,6 +60,13 @@ class Peers:
         with open(self.conf_path(), encoding="utf-8") as handle:
             return handle.read()
 
+    def network(self):
+        """The VPN range of this gateway."""
+        found = re.search(r"(?m)^\s*Address\s*=\s*([0-9.]+/[0-9]+)", self.conf())
+        if not found:
+            raise Refused(500, "File cấu hình WireGuard không có Address IPv4")
+        return ipaddress.ip_interface(found.group(1)).network
+
     def check_name(self, name):
         if not isinstance(name, str) or not NAME.fullmatch(name):
             raise Refused(400, "Tên chỉ gồm chữ không dấu, số, '-' và '_', tối đa 40 ký tự")

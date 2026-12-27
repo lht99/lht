@@ -26,7 +26,7 @@ Dùng image đã phát hành hoặc tự phát hành: xem [HUONG-DAN-DOCKER.md](
 1. Trong Cloudflare Tunnel có sẵn của máy đó, thêm hostname `punch.example.com`, loại HTTP, địa chỉ `127.0.0.1:3344`.
    cloudflared chạy trong Docker thì phải dùng `network_mode: host`.
 2. Lấy mã cài đặt: `sudo docker logs lht | grep 'Mã cài đặt' | tail -1`. Mã đổi mỗi lần container khởi động, cho tới khi có mật khẩu.
-3. Mở `https://punch.example.com`, nhập mã và tạo mật khẩu quản trị.
+3. Mở `https://punch.example.com`, nhập mã, đặt tên đăng nhập và mật khẩu.
 
 **Portainer:** chạy `sudo bash docker.sh --portainer punch.example.com`. Script build image và in đoạn compose để dán vào
 Stacks → Web editor. Nâng cấp: chạy lại lệnh đó với gói mới, rồi bấm Recreate container (tắt Re-pull image). Lệnh cài Docker một dòng từ trang

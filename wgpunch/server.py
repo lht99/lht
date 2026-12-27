@@ -243,7 +243,7 @@ def make_handler(app):
             data = self.body()
             if path == "/api/login":
                 try:
-                    session = app.web.login(ip, data.get("password"))
+                    session = app.web.login(ip, data.get("username", ""), data.get("password"))
                 except Refused as exc:
                     log.warning("Đăng nhập thất bại từ %s: %s", ip, exc)
                     raise
@@ -252,7 +252,7 @@ def make_handler(app):
             if path == "/api/first":
                 return {"first": not app.config().get("admin_password")}
             if path == "/api/create-password":
-                session = app.web.change_password(ip, data.get("code"), data.get("password"), "setup_code")
+                session = app.web.change_password(ip, data.get("username"), data.get("code"), data.get("password"), "setup_code")
                 log.info("Đã tạo mật khẩu quản trị, từ %s", ip)
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
             key = app.web.session(self.headers.get("Cookie"))
@@ -260,7 +260,7 @@ def make_handler(app):
                 app.web.sessions.pop(key, None)
                 return {"ok": True}, "application/json", "; Max-Age=0"
             if path == "/api/password":
-                session = app.web.change_password(ip, data.get("old"), data.get("new"))
+                session = app.web.change_password(ip, data.get("username"), data.get("old"), data.get("new"))
                 log.info("Đã đổi mật khẩu trang quản trị, từ %s", ip)
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
             answer = app.web.api(path, data)

@@ -54,7 +54,7 @@ ask() { on cli curl -4sS --fail-with-body -m 15 --cacert "$W/cert" -b "$W/jar" -
 get() { python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
 until_ok 30 on cli curl -4sf -m 3 --cacert "$W/cert" $URL/healthz
 CODE=$(sed -n 's/^Mã cài đặt: //p' "$W/gw.log")
-ask /api/create-password "{\"code\":\"$CODE\",\"password\":\"only for this test\"}"; echo
+ask /api/create-password "{\"username\":\"admin\",\"code\":\"$CODE\",\"password\":\"only for this test\"}"; echo
 [ "$(on cli curl -4s --cacert "$W/cert" $URL/ip | get ip)" = 8.8.4.4 ]
 
 step "Client: enrol, punch, everything through the gateway"

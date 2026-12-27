@@ -2,12 +2,27 @@
 import json
 import os
 import tempfile
+import time
+
+
+def patiently(work):
+    """Windows refuses to open or replace a file for the moment in which another thread has it."""
+    for _ in range(40):
+        try:
+            return work()
+        except PermissionError:
+            if os.name != "nt":
+                raise
+            time.sleep(0.025)
+    return work()
 
 
 def load(path, default=None):
-    try:
+    def read():
         with open(path, encoding="utf-8") as handle:
             return json.load(handle)
+    try:
+        return patiently(read)
     except FileNotFoundError:
         if default is None:
             raise
@@ -23,7 +38,7 @@ def save(path, data):
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp, path)
+        patiently(lambda: os.replace(temp, path))
     except BaseException:
         if os.path.exists(temp):
             os.unlink(temp)

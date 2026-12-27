@@ -17,24 +17,27 @@
 <main id="login" hidden>
   <h1>Đăng nhập</h1>
   <form>
-    <label for="password">Mật khẩu quản trị</label>
+    <label for="username">Tên đăng nhập</label>
+    <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+    <label for="password">Mật khẩu</label>
     <input id="password" type="password" autocomplete="current-password" required>
     <button>Đăng nhập</button>
     <p class="error" role="alert"></p>
   </form>
 </main>
 <main id="first" hidden>
-  <h1>Tạo mật khẩu quản trị</h1>
+  <h1>Tạo tài khoản quản trị</h1>
   <section>
     <form>
-      <input type="text" name="username" value="admin" autocomplete="username" hidden>
       <label for="code">Mã cài đặt (8 số, hiện khi cài xong)</label>
       <input id="code" inputmode="numeric" pattern="[0-9]{8}" autocomplete="off" required>
+      <label for="user1">Tên đăng nhập</label>
+      <input id="user1" value="admin" pattern="[A-Za-z0-9._@\-]+" maxlength="64" title="Chữ không dấu, số và . _ - @" autocomplete="username" autocapitalize="none" spellcheck="false" required>
       <label for="pass1">Mật khẩu (từ 10 ký tự)</label>
       <input id="pass1" type="password" minlength="10" maxlength="200" autocomplete="new-password" required>
       <label for="pass2">Nhập lại mật khẩu</label>
       <input id="pass2" type="password" autocomplete="new-password" required>
-      <button>Tạo mật khẩu</button>
+      <button>Tạo tài khoản</button>
       <p class="note" role="status"></p>
     </form>
   </section>
@@ -90,18 +93,33 @@
       </form>
     </section>
     <section>
-      <h2>Đổi mật khẩu</h2>
+      <h2>Đổi tên đăng nhập, mật khẩu</h2>
       <form id="change">
-        <input type="text" name="username" value="admin" autocomplete="username" hidden>
+        <label for="user2">Tên đăng nhập</label>
+        <input id="user2" pattern="[A-Za-z0-9._@\-]+" maxlength="64" title="Chữ không dấu, số và . _ - @" autocomplete="username" autocapitalize="none" spellcheck="false" required>
         <label for="old">Mật khẩu hiện tại</label>
         <input id="old" type="password" autocomplete="current-password" required>
-        <label for="new">Mật khẩu mới (từ 10 ký tự)</label>
+        <label for="new">Mật khẩu mới (từ 10 ký tự, giữ mật khẩu thì nhập lại mật khẩu cũ)</label>
         <input id="new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
         <label for="again">Nhập lại mật khẩu mới</label>
         <input id="again" type="password" autocomplete="new-password" required>
-        <button>Đổi mật khẩu</button>
+        <button>Lưu tài khoản</button>
         <p class="note" role="status"></p>
       </form>
+    </section>
+    <section>
+      <details id="synology">
+        <summary>Tường lửa Synology</summary>
+        <p>Nếu NAS bật tường lửa, vào DSM: <strong>Control Panel → Security → Firewall → Edit Rules → Create</strong>, tạo hai quy tắc <strong>Allow</strong>:</p>
+        <ol>
+          <li>Cho WireGuard vào: Ports chọn <strong>Custom</strong>, Destination port, <strong>UDP <span id="fwUdp">…</span></strong>. Source IP: <strong>All</strong>.</li>
+          <li>Cho máy trong VPN dùng NAS: Ports <strong>All</strong>. Source IP: <strong>Specific IP → Subnet</strong>, IP <strong><span id="fwSubnet">…</span></strong>, mask <strong><span id="fwMask">…</span></strong>.</li>
+        </ol>
+        <p>Kéo cả hai lên <strong>trên</strong> mọi quy tắc Deny rồi lưu. Quy tắc 2 mở mọi dịch vụ của NAS cho máy trong VPN; muốn chặt hơn thì chỉ chọn port cần dùng.</p>
+        <p>Để client còn ra Internet sau khi NAS khởi động lại: <strong>Control Panel → Task Scheduler → Create → Triggered Task → User-defined script</strong>, user <strong>root</strong>, Event <strong>Boot-up</strong>, lệnh:</p>
+        <pre>sysctl -w net.ipv4.ip_forward=1</pre>
+        <p class="muted">Không cần mở port web của trang này: Cloudflare Tunnel gọi từ trong NAS. Muốn 4G ổn định, mở thêm port UDP ở trên trên router, trỏ về IP LAN của NAS.</p>
+      </details>
     </section>
     <section><button id="logout" class="plain">Đăng xuất</button></section>
   </div>

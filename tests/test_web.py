@@ -75,7 +75,7 @@ class WebTest(unittest.TestCase):
         return response.status, json.loads(data)
 
     def login(self):
-        response, _ = self.raw("POST", "/api/login", {"password": "right"})
+        response, _ = self.raw("POST", "/api/login", {"username": "admin", "password": "right"})
         self.assertEqual(response.status, 200)
         self.assertRegex(response.headers["Set-Cookie"], "Secure; HttpOnly; SameSite=Strict")
         self.cookie = response.headers["Set-Cookie"].split(";")[0]
@@ -95,12 +95,12 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.text(), CONF)
 
     def test_login_origin_limit_and_logout(self):
-        self.assertEqual(self.post("/api/login", {"password": "right"}, origin="https://evil.example")[0], 403)
+        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"}, origin="https://evil.example")[0], 403)
         for _ in range(5):
-            self.assertEqual(self.post("/api/login", {"password": "wrong"})[0], 403)
-        self.assertEqual(self.post("/api/login", {"password": "right"})[0], 429)
-        self.assertEqual(self.post("/api/login", {"password": ["x"]}, ip="1.0.0.1")[0], 403)
-        response, _ = self.raw("POST", "/api/login", {"password": "right"}, ip="1.0.0.1")
+            self.assertEqual(self.post("/api/login", {"username": "admin", "password": "wrong"})[0], 403)
+        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"})[0], 429)
+        self.assertEqual(self.post("/api/login", {"username": "admin", "password": ["x"]}, ip="1.0.0.1")[0], 403)
+        response, _ = self.raw("POST", "/api/login", {"username": "admin", "password": "right"}, ip="1.0.0.1")
         self.cookie = response.headers["Set-Cookie"].split(";")[0]
         self.assertEqual(self.post("/api/status")[0], 200)
         self.assertEqual(self.post("/api/remove", {"name": "laptop"}, origin="https://evil.example")[0], 403)
@@ -108,7 +108,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post("/api/status")[0], 401)
 
     def test_change_password(self):
-        new = {"old": "right", "new": "a longer one"}
+        new = {"username": "Boss", "old": "right", "new": "a longer one"}
         self.assertEqual(self.post("/api/password", new)[0], 401)
         self.login()
         other = self.cookie
@@ -122,8 +122,13 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post("/api/status")[0], 401)
         self.cookie = response.headers["Set-Cookie"].split(";")[0]
         self.assertEqual(self.post("/api/status")[0], 200)
-        self.assertEqual(self.post("/api/login", {"password": "right"})[0], 403)
-        self.assertEqual(self.post("/api/login", {"password": "a longer one"})[0], 200)
+        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"})[0], 403)
+        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "a longer one"})[0], 403)
+        self.assertEqual(self.post("/api/login", {"password": "a longer one"})[0], 403)
+        self.assertEqual(self.post("/api/login", {"username": "boss", "password": "a longer one"})[0], 200)
+        self.assertEqual(self.post("/api/status")[1]["username"], "Boss")
+        for bad in ("", "a b", None, "x" * 65):
+            self.assertEqual(self.post("/api/password", dict(new, username=bad, old="a longer one"))[0], 400)
         self.assertIn("laptop", files.load(self.path)["clients"])
 
     def test_new_password_ends_sessions(self):
@@ -226,18 +231,24 @@ class WebTest(unittest.TestCase):
 
     def test_first_password_needs_the_code(self):
         self.assertEqual(self.post("/api/first"), (200, {"first": False}))
-        self.assertEqual(self.post("/api/create-password", {"code": "12345678", "password": "long enough"})[0], 403)
+        self.assertEqual(self.post("/api/create-password", {"username": "me@home", "code": "12345678", "password": "long enough"})[0], 403)
         config = files.load(self.path)
         code = new_setup_code(config)
         files.save(self.path, config)
         self.assertEqual(self.post("/api/first"), (200, {"first": True}))
-        self.assertEqual(self.post("/api/login", {"password": "right"})[0], 403)
-        self.assertEqual(self.post("/api/create-password", {"code": "x", "password": "long enough"})[0], 403)
-        response, _ = self.raw("POST", "/api/create-password", {"code": code, "password": "long enough"})
+        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"})[0], 403)
+        self.assertEqual(self.post("/api/create-password", {"username": "me@home", "code": "x", "password": "long enough"})[0], 403)
+        response, _ = self.raw("POST", "/api/create-password", {"username": "me@home", "code": code, "password": "long enough"})
         self.assertEqual(response.status, 200)
         self.cookie = response.headers["Set-Cookie"].split(";")[0]
         self.assertEqual(self.post("/api/status")[0], 200)
-        self.assertEqual(self.post("/api/create-password", {"code": code, "password": "long enough 2"})[0], 403)
+        self.assertEqual(self.post("/api/create-password", {"username": "me@home", "code": code, "password": "long enough 2"})[0], 403)
+
+    def test_firewall_values(self):
+        self.assertEqual(self.post("/api/firewall")[0], 401)
+        self.login()
+        self.wg.port = 51889
+        self.assertEqual(self.post("/api/firewall"), (200, {"udp": 51889, "subnet": "10.88.88.0", "mask": "255.255.255.0"}))
 
     def test_settings_of_one_client(self):
         self.login()
@@ -350,9 +361,9 @@ class WebTest(unittest.TestCase):
         for path in ("/", "/punch/laptop?x=1", "/punch/-/phone.js"):
             self.assertEqual(self.raw("GET", path, ip=v6)[0].status, 200)
         for end in range(5):
-            self.assertEqual(self.post("/api/login", {"password": "no"}, ip="2606:4700::%d" % end)[0], 403)
-        self.assertEqual(self.post("/api/login", {"password": "right"}, ip=v6)[0], 429)  # The same /64.
-        self.assertEqual(self.post("/api/login", {"password": "right"}, ip="2606:4700:0:1::1")[0], 200)
+            self.assertEqual(self.post("/api/login", {"username": "admin", "password": "no"}, ip="2606:4700::%d" % end)[0], 403)
+        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"}, ip=v6)[0], 429)  # The same /64.
+        self.assertEqual(self.post("/api/login", {"username": "admin", "password": "right"}, ip="2606:4700:0:1::1")[0], 200)
 
     def test_without_peer_keeps_the_rest(self):
         extra = CONF + "\n# other\n[Peer]\nPublicKey = %s\nAllowedIPs = 10.88.88.9/32\n" % NEW

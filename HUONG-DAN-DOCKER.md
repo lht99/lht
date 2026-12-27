@@ -16,11 +16,23 @@ Image: `docker.io/lht99/lhtpunch:latest` (Docker Hub) hoặc `ghcr.io/lht99/lhtp
 3. Trong Cloudflare Tunnel, thêm hostname đúng như `DOMAIN`, loại HTTP, địa chỉ `127.0.0.1:3344`.
    cloudflared chạy trong Docker thì phải dùng `network_mode: host`.
 4. Xem **Logs** của container để lấy mã: `sudo docker logs lht 2>&1 | grep 'Mã cài đặt' | tail -1`
-5. Mở tên miền, nhập mã, tạo mật khẩu quản trị.
+5. Mở tên miền, nhập mã, đặt tên đăng nhập và mật khẩu. Bản nâng cấp từ trước 1.0.3 dùng tên `admin`.
 
 Log báo `ip_forward` chưa bật thì chạy trên máy chủ:
 
     echo 'net.ipv4.ip_forward = 1' | sudo tee /etc/sysctl.d/99-lht.conf && sudo sysctl -w net.ipv4.ip_forward=1
+
+## NAS Synology
+
+- **Dữ liệu:** dùng `/volume1/docker/lht/state` trong `volumes`, tạo thư mục trước: `sudo mkdir -p /volume1/docker/lht/state`.
+- **Tường lửa** (nếu bật): Control Panel → Security → Firewall → Edit Rules → Create, tạo hai quy tắc **Allow** và kéo lên trên mọi quy tắc Deny:
+  1. Ports: Custom, Destination port, UDP theo `UDP_PORT` (mặc định `51888`). Source IP: All.
+  2. Ports: All. Source IP: Specific IP → Subnet theo `NETWORK` (mặc định `10.88.88.0`, mask `255.255.255.0`). Quy tắc này mở mọi dịch vụ của NAS
+     cho máy trong VPN; muốn chặt hơn thì chỉ chọn port cần dùng.
+
+  Mục **Cài đặt → Tường lửa Synology** trên trang quản trị hiện đúng port và dải IP của gateway đó. Không cần mở `HTTP_PORT`.
+- **Giữ Internet cho client sau khi khởi động lại:** Control Panel → Task Scheduler → Create → Triggered Task → User-defined script, user `root`,
+  Event Boot-up, lệnh `sysctl -w net.ipv4.ip_forward=1`.
 
 ## Chạy client
 
@@ -53,7 +65,7 @@ Client cài từ bản trước 1.0.0 dùng đường dẫn cũ, phải cập nh
   Tunnel của gateway không bị tắt khi nâng cấp.
 - **Sao lưu:** chép `/opt/lht/state`. Thư mục này chứa khóa bí mật, không gửi cho ai.
 - **Trùng tên:** đổi `container_name`, tên thư mục dữ liệu và `WG_NAME`, ví dụ `lht2`. Hai gateway trên một máy còn phải khác `HTTP_PORT`, `UDP_PORT`, `NETWORK`.
-- **Quên mật khẩu:** `sudo docker exec lht python -m wgpunch password --reset`
+- **Quên tên đăng nhập hoặc mật khẩu:** `sudo docker exec lht python -m wgpunch password --reset`
 - **Gỡ gateway:** xóa stack, `sudo ip link del lht`, rồi xóa `/opt/lht`. Rule tường lửa còn lại mất khi khởi động lại máy.
 
 ## Phát hành (cho người giữ mã nguồn)

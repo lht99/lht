@@ -26,7 +26,7 @@ function show(home) {
   $("home").hidden = !home; $("login").hidden = home;
   clearInterval(timer);
   if (home) timer = setInterval(() => document.hidden || refresh(), 5000);
-  else { $("result").replaceChildren(); opened = null; $("password").focus(); }
+  else { $("result").replaceChildren(); opened = null; $("username").focus(); }
   view();
 }
 
@@ -37,6 +37,7 @@ async function refresh() {
   try {
     const s = await call("status");
     $("problem").textContent = "";
+    if (!$("user2").value) $("user2").value = s.username;
     $("server").textContent = `${s.interface} · ${s.endpoint}`;
     const items = s.clients.map((c) => {
       const age = Math.max(0, s.now - c.handshake), on = c.handshake && age < 180, open = opened?.name === c.name;
@@ -140,6 +141,14 @@ async function loadSettings() {
   } catch (e) { $("problem").textContent = e.message; }
 }
 
+$("synology").ontoggle = async () => {
+  if (!$("synology").open) return;
+  try {
+    const f = await call("firewall");
+    $("fwUdp").textContent = f.udp; $("fwSubnet").textContent = f.subnet; $("fwMask").textContent = f.mask;
+  } catch (e) { $("problem").textContent = e.message; }
+};
+
 async function submit(event, work) {
   event.preventDefault();
   const note = event.target.querySelector(".note"), button = event.target.querySelector("button");
@@ -156,16 +165,16 @@ $("settings").onsubmit = (event) => submit(event, async () => {
 
 $("change").onsubmit = (event) => submit(event, async () => {
   if ($("new").value !== $("again").value) throw new Error("Hai lần nhập mật khẩu mới không giống nhau.");
-  await call("password", { old: $("old").value, new: $("new").value });
-  event.target.reset();
-  return "Đã đổi mật khẩu. Các máy khác phải đăng nhập lại.";
+  await call("password", { username: $("user2").value.trim(), old: $("old").value, new: $("new").value });
+  for (const id of ["old", "new", "again"]) $(id).value = "";
+  return "Đã lưu. Các máy khác phải đăng nhập lại.";
 });
 
 $("login").querySelector("form").onsubmit = async (event) => {
   event.preventDefault();
   const error = event.target.querySelector(".error"), button = event.target.querySelector("button");
   error.textContent = ""; button.disabled = true;
-  try { await call("login", { password: $("password").value }); $("password").value = ""; show(true); await refresh(); }
+  try { await call("login", { username: $("username").value, password: $("password").value }); $("password").value = ""; show(true); await refresh(); }
   catch (e) { error.textContent = e.message; }
   button.disabled = false;
 };
@@ -202,7 +211,7 @@ $("add").onsubmit = async (event) => {
 
 $("first").querySelector("form").onsubmit = (event) => submit(event, async () => {
   if ($("pass1").value !== $("pass2").value) throw new Error("Hai lần nhập mật khẩu không giống nhau.");
-  await call("create-password", { code: $("code").value, password: $("pass1").value });
+  await call("create-password", { code: $("code").value, username: $("user1").value.trim(), password: $("pass1").value });
   event.target.reset(); $("first").hidden = true; show(true); await refresh();
   return "";
 });
