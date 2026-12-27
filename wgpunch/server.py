@@ -300,8 +300,8 @@ def make_handler(app):
                 session = (app.web.otp_on if path == "/api/otp-on" else app.web.otp_off)(ip, data.get("password"), data.get("otp"))
                 log.info("Đã %s xác thực OTP, từ %s", "bật" if path == "/api/otp-on" else "tắt", ip)
                 return {"ok": True}, "application/json", session + "; Max-Age=43200"
-            if path in ("/api/backup", "/api/restore"):  # All keys leave or change, so the password is asked again.
-                app.web.check(ip, data.get("password"), otp=data.get("otp"))
+            if path in ("/api/backup", "/api/restore"):  # All keys leave or change.
+                app.web.confirm(data.get("otp"))
                 log.info("Trang quản trị (%s): %s", ip, path)
                 if path == "/api/backup":
                     return backup.export(app)

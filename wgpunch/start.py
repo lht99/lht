@@ -31,7 +31,8 @@ def new_gateway():
     udp, http = setting("UDP_PORT", "51888", r"[0-9]{2,5}"), setting("HTTP_PORT", "3344", r"[0-9]{2,5}")
     network, conf = setting("NETWORK", "10.88.88.0/24", r"[0-9.]+/[0-9]+"), os.path.join(STATE, interface + ".conf")
     if linux.exists(interface) or os.path.exists(conf):
-        sys.exit("%s đã có trên máy này. Đặt WG_NAME khác." % interface)
+        sys.exit("%s đã có trên máy này nhưng chưa thấy dữ liệu của nó. Nếu vừa đổi dòng volumes trong compose, hãy trả lại dòng cũ. "
+                 "Nếu là chương trình khác, đặt WG_NAME khác." % interface)
     endpoint = os.environ.get("ENDPOINT", "").strip() or "%s:%s" % (public_ip(), udp)
     config, text, _ = gateway.create(domain, endpoint, WireGuard(interface), network, int(http))
     write_text(conf, text)

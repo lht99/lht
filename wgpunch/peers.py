@@ -170,6 +170,20 @@ class Peers:
             files.save(self.app.config_path, config)
             return code
 
+    def install_code(self, name):
+        """In the install command of a client. It stays the same until the client is installed or gets a new key."""
+        with self.lock:
+            config = files.load(self.app.config_path)
+            client = config["clients"].get(name) if isinstance(name, str) else None
+            if client is None:
+                raise Refused(404, "Không có client này")
+            if client.get("agent"):
+                raise Refused(409, "Máy này đã cài chương trình. Muốn cài lại: xóa rồi thêm mới")
+            if not client.get("install_code"):
+                client["install_code"] = secrets.token_urlsafe(24)
+                files.save(self.app.config_path, config)
+            return client["install_code"]
+
     def network(self):
         """The VPN range of this gateway."""
         found = re.search(r"(?m)^\s*Address\s*=\s*([0-9.]+/[0-9]+)", self.conf())
@@ -250,7 +264,8 @@ class Peers:
             client.pop("private_key", None)
             if private:
                 client["private_key"] = private
-            client.pop("punch_code", None)  # The old device does not keep its access either.
+            client.pop("punch_code", None)  # The old device does not keep its access either,
+            client.pop("install_code", None)  # and an install command works only once.
             files.save(self.app.config_path, config)
             self.wg.run("set", self.wg.interface, "peer", old, "remove")
             self.wg.run("set", self.wg.interface, "peer", key, "allowed-ips", allowed)

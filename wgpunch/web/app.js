@@ -200,7 +200,7 @@ function step(title, ...content) { const li = el("li"); li.append(el("strong", t
 
 function folded(title, ...content) { const box = el("details"); box.append(el("summary", title), ...content); return box; }
 
-const PLACES = { windows: "Windows", docker: "VPS, Linux có Docker", nas: "NAS Synology", linux: "Linux không có Docker" };
+const PLACES = { windows: "Windows", docker: "Docker, dùng lệnh", portainer: "Docker, dùng Portainer", linux: "Linux không có Docker" };
 let place = "windows", waiting = null;  // waiting: the client whose first automatic connection is shown, {name, note, until}
 
 function showWaiting(clients) {
@@ -212,8 +212,6 @@ function showWaiting(clients) {
 }
 
 const PORTAINER = "Vào Stacks → Add stack, đặt tên lht, chọn Web editor, dán đoạn này rồi bấm Deploy the stack.";
-const onNas = (compose) => compose.replace("/opt/lht/state", "/volume1/docker/lht/state");
-const nasFolder = () => step("Tạo thư mục chứa dữ liệu", "Mở File Station, trong thư mục docker tạo thư mục lht, trong lht tạo tiếp thư mục state.");
 const windowsSteps = (r) => [step("Mở PowerShell bằng quyền quản trị", "Bấm Start, gõ PowerShell, bấm chuột phải vào kết quả → Run as administrator."), step("Dán lệnh này rồi bấm Enter", copyBox(r.windows))];
 const windowsFile = (r) => folded("Tải file cài thay cho lệnh", el("p", "Giải nén, bấm chuột phải vào Install.cmd → Run as administrator."), download("Tải gói Windows (.zip)", r.windows_file));
 
@@ -252,23 +250,20 @@ function clientSteps(r, where, phone) {
   const list = el("ol", "", "steps"), box = el("div");
   box.append(list);
   box.append(el("p", "Lưu ý: mọi kết nối ra Internet của máy sẽ đi qua gateway. Nếu là VPS, SSH vào bằng IP public sẽ mất, nên chỉ cài khi còn cách vào khác.", "muted"));
-  if (where === "nas") list.append(nasFolder(), step("Dán vào Portainer", `${PORTAINER} Không cần sửa gì.`, copyBox(onNas(r.compose))));
+  if (where === "portainer") list.append(step("Dán vào Portainer", `${PORTAINER} Không cần sửa gì. VPS, NAS và Linux dùng chung đoạn này.`, copyBox(r.compose)));
   else list.append(step("Dán lệnh này vào terminal của máy đó", copyBox(where === "linux" ? r.linux : r.docker)));
-  if (where === "docker") {
-    list.lastChild.append(el("p", "Lệnh tải image mới nhất từ Docker Hub rồi chạy.", "muted"));
-    box.append(folded("Dùng Portainer thay cho lệnh", el("p", `${PORTAINER} Không cần sửa gì.`), copyBox(r.compose)));
-  }
+  if (where === "docker") list.lastChild.append(el("p", "Lệnh tự tạo compose, tải image mới nhất rồi chạy. Cài dở thì chạy lại chính lệnh này.", "muted"));
   list.append(step("Chờ kết nối", waiting.note));
   return box;
 }
 
 function installer(r, phone) {
   const box = el("div"), tabs = el("div", "", "buttons tabs"), body = el("div");
-  waiting = { name: r.name, note: el("p"), until: Date.now() + r.minutes * 60000 };
+  waiting = { name: r.name, note: el("p"), until: r.minutes ? Date.now() + r.minutes * 60000 : Infinity };
   showWaiting([]);
   tabs.setAttribute("role", "group"); tabs.setAttribute("aria-label", "Loại máy");
   const draw = () => { drawTabs(tabs, Object.keys(PLACES), place, (p) => { place = p; draw(); }); body.replaceChildren(clientSteps(r, place, phone)); };
-  box.append(el("p", "Máy đó thuộc loại nào?"), tabs, body, el("p", `Chỉ cài được một lần, trong ${r.minutes} phút.`, "muted"));
+  box.append(el("p", "Máy đó thuộc loại nào?"), tabs, body, el("p", "Lệnh không hết hạn, dùng được tới khi máy cài xong. Đừng gửi cho người khác; muốn hủy thì bấm Cấp QR mới.", "muted"));
   draw();
   return box;
 }
@@ -279,7 +274,7 @@ function automatic(name, stored) {
   get.type = "button";
   get.onclick = async () => {
     get.disabled = true; note.textContent = "";
-    try { out.replaceChildren(await install(name, stored ? await call("qr", { name }) : null)); get.textContent = "Lấy lệnh mới"; } catch (e) { note.textContent = e.message; }
+    try { out.replaceChildren(await install(name, stored ? await call("qr", { name }) : null)); get.hidden = true; } catch (e) { note.textContent = e.message; }
     get.disabled = false;
   };
   box.append(el("h3", "Cài trên máy tính, VPS, NAS"), el("p", "Windows, Docker hoặc Linux. Chương trình LHTunnel tự kết nối, không cần mở link punch.", "muted"), get, note, out);
@@ -295,20 +290,17 @@ async function clientResult(r) {
 }
 
 // Another gateway is a server of its own: nothing here is registered on this one.
-let gatewayPlace = "docker", gatewayCompose = "";
+let gatewayPlace = "portainer", gatewayCompose = "";
 const newDomain = () => { const d = $("domain").value.trim().toLowerCase().replace(/^https?:\/\/|\/.*$/g, ""); return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d) ? d : ""; };
 const cloudflareStep = (domain) => step("Trỏ tên miền về máy đó trên Cloudflare", "Mở tunnel đang chạy trên máy đó, thêm một public hostname:", el("pre", `Hostname:  ${domain}\nType:      HTTP\nURL:       127.0.0.1:3344`), el("p", "Nếu cloudflared chạy trong Docker thì nó phải dùng network_mode: host.", "muted"));
 
 function drawGateway() {
-  const known = newDomain(), domain = known || "punch.example.com", nas = gatewayPlace === "nas", list = el("ol", "", "steps");
-  const text = gatewayCompose.replace("punch.example.com", domain), compose = (nas ? onNas(text) : text).trim();
-  drawTabs($("gatewayTabs"), ["docker", "nas"], gatewayPlace, (p) => { gatewayPlace = p; drawGateway(); });
-  if (nas) list.append(nasFolder());
-  const paste = step("Dán vào Portainer", PORTAINER + (known ? "" : " Nhớ thay punch.example.com bằng tên miền của bạn."), copyBox(compose));
-  if (!nas) paste.append(folded("Không có Portainer: dán vào terminal", copyBox(`sudo mkdir -p /opt/lht/state\nsudo tee /opt/lht/compose.yml >/dev/null <<'END'\n${compose}\nEND\ncd /opt/lht && sudo docker compose up -d`)));
-  list.append(paste, cloudflareStep(domain));
-  list.append(nas ? step("Mở tường lửa của NAS, nếu đang bật", "Control Panel → Security → Firewall: cho phép UDP 51888. Chi tiết nằm trong Cài đặt → Tường lửa Synology của gateway mới.")
-    : step("Mở port UDP 51888, nếu nhà cung cấp VPS có tường lửa", "Cho phép UDP 51888 đi vào, từ mọi địa chỉ."));
+  const known = newDomain(), domain = known || "punch.example.com", list = el("ol", "", "steps");
+  const compose = gatewayCompose.replace("punch.example.com", domain).trim(), remember = known ? "" : " Nhớ thay punch.example.com bằng tên miền của bạn.";
+  drawTabs($("gatewayTabs"), ["portainer", "docker"], gatewayPlace, (p) => { gatewayPlace = p; drawGateway(); });
+  list.append(gatewayPlace === "portainer" ? step("Dán vào Portainer", `${PORTAINER} VPS và NAS dùng chung đoạn này.${remember}`, copyBox(compose))
+    : step("Dán vào terminal của máy đó", remember.trim(), copyBox(`sudo mkdir -p /opt/lht\nsudo tee /opt/lht/compose.yml >/dev/null <<'END'\n${compose}\nEND\ncd /opt/lht && sudo docker compose up -d`)));
+  list.append(cloudflareStep(domain), step("Cho phép UDP 51888 đi vào, nếu máy có tường lửa", "VPS: tường lửa của nhà cung cấp. NAS Synology: Control Panel → Security → Firewall, chi tiết nằm trong Cài đặt → Tường lửa Synology của gateway mới."));
   list.append(step("Lấy mã cài đặt", "Portainer → Containers → lht → Logs, tìm dòng “Mã cài đặt” và chép 8 số. Hoặc dùng lệnh:", copyBox("sudo docker logs lht 2>&1 | grep 'Mã cài đặt' | tail -1")),
     step("Tạo tài khoản quản trị", `Mở https://${domain}, nhập mã rồi đặt tên đăng nhập và mật khẩu.`),
     step("Thêm máy cho gateway mới", "Làm trên trang của gateway mới, không phải trang này."));
@@ -362,6 +354,7 @@ async function fileKey(phrase, salt, rounds, use) {
   return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: rounds }, base, { name: "AES-GCM", length: 256 }, false, [use]);
 }
 async function seal(phrase, data) {
+  if (!phrase) return JSON.stringify({ format: "lhtunnel-backup", version: 1, plain: data });
   const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), rounds = 600000;
   const secret = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await fileKey(phrase, salt, rounds, "encrypt"), new TextEncoder().encode(JSON.stringify(data)));
   return JSON.stringify({ format: "lhtunnel-backup", version: 1, rounds, salt: b64(salt), iv: b64(iv), data: b64(secret) });
@@ -369,7 +362,9 @@ async function seal(phrase, data) {
 async function unseal(phrase, text) {
   let box;
   try { box = JSON.parse(text); } catch { /* Said below. */ }
+  if (box?.format === "lhtunnel-backup" && box.version === 1 && box.plain) return box.plain;
   if (box?.format !== "lhtunnel-backup" || box.version !== 1 || !(box.rounds >= 100000 && box.rounds <= 5000000)) throw new Error("Đây không phải file sao lưu của LHTunnel.");
+  if (!phrase) throw new Error("File này có mật khẩu. Hãy nhập mật khẩu của file.");
   try {
     const open = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.iv) }, await fileKey(phrase, unb64(box.salt), box.rounds, "decrypt"), unb64(box.data));
     return JSON.parse(new TextDecoder().decode(open));
@@ -381,22 +376,23 @@ $("backup").onchange = () => {
   $("backupFile").hidden = !restoring(); $("backupAgain").hidden = restoring();
   $("backupGo").textContent = restoring() ? "Khôi phục" : "Tải bản sao lưu";
 };
+$("phrase").oninput = () => { $("phraseWarning").hidden = $("phrase").value !== ""; };
 $("backup").onsubmit = (event) => submit(event, async () => {
-  const phrase = $("phrase").value, login = { password: $("backupPassword").value, otp: $("otp3").value };
+  const phrase = $("phrase").value, login = { otp: $("otp3").value };
   $("otp3").value = "";
   if (!restoring()) {
     if (phrase !== $("phrase2").value) throw new Error("Hai lần nhập mật khẩu của file không giống nhau.");
     const text = await seal(phrase, await call("backup", login)), day = new Date().toISOString().slice(0, 10);
     save(new Blob([text], { type: "application/octet-stream" }), `lhtunnel-${location.hostname}-${day}.lht`);
-    event.target.reset(); event.target.onchange();
-    return "Đã tải bản sao lưu. Giữ file và mật khẩu của nó ở hai nơi khác nhau.";
+    event.target.reset(); event.target.onchange(); $("phrase").oninput();
+    return phrase ? "Đã tải bản sao lưu. Giữ file và mật khẩu của nó ở hai nơi khác nhau." : "Đã tải bản sao lưu không có mật khẩu. Hãy cất kỹ.";
   }
   const file = $("file").files[0];
   if (!file) throw new Error("Hãy chọn file sao lưu.");
   const data = await unseal(phrase, await file.text()), count = Object.keys(data.clients || {}).length;
   if (!confirm(`Khôi phục ${count} máy? Toàn bộ máy đang có trên gateway này sẽ bị thay thế, và VPN ngắt trong giây lát.`)) return "";
   await call("restore", { ...login, data });
-  event.target.reset(); event.target.onchange();
+  event.target.reset(); event.target.onchange(); $("phrase").oninput();
   clearInterval(timer);
   setTimeout(() => location.reload(), 20000);
   return `Đã khôi phục ${count} máy. Gateway đang khởi động lại, trang tự tải lại sau 20 giây.`;

@@ -19,7 +19,7 @@ services:
       - /tmp
       - /run
     volumes:
-      - /opt/lht/state:/state          # NAS Synology: /volume1/docker/lht/state (tạo thư mục trước)
+      - lht-state:/state             # Docker tự tạo, máy nào cũng dùng được. Bản cài trước 1.5.1: giữ dòng cũ
     environment:
       WG_MODE: "gateway"
       DOMAIN: "punch.example.com"      # tên miền trỏ qua Cloudflare Tunnel tới HTTP 127.0.0.1:3344
@@ -29,3 +29,7 @@ services:
       # UDP_PORT: "51888"
       # NETWORK: "10.88.88.0/24"
       # WG_NAME: "lht"
+
+volumes:
+  lht-state:
+    name: lht-state

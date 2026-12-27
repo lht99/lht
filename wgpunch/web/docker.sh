@@ -3,27 +3,41 @@
 main() {
     set -euo pipefail
     umask 077
-    local DIR=${LHT_HOME:-/opt/lht} MODE=@MODE@ NAME COMPOSE KEY OK=
+    local DIR=${LHT_HOME:-/opt/lht} MODE=@MODE@ NAME COMPOSE KEY OK= DATA VOLUME
     die() { echo "LỖI: $*" >&2; exit 1; }
     DIR=${DIR%/}; NAME=$(basename "$DIR")
     [ "$(id -u)" = 0 ] || die "hãy chạy bằng sudo"
     [[ $DIR =~ ^/[A-Za-z0-9/_-]+$ && $NAME =~ ^[a-z0-9][a-z0-9_-]{0,14}$ ]] || die "tên thư mục không hợp lệ: $DIR"
     command -v docker >/dev/null || die "máy này chưa có Docker"
     if docker compose version >/dev/null 2>&1; then COMPOSE="docker compose"; elif command -v docker-compose >/dev/null; then COMPOSE=docker-compose; else die "máy này chưa có Docker Compose"; fi
-    # Không ghi đè thứ đã có, kể cả một bản LHTunnel khác.
+    VOLUME=$NAME-state
+    # Bản đã đăng ký có server.json hoặc client.json trong volume (trước 1.5.1: trong thư mục state).
+    if docker volume inspect "$VOLUME" >/dev/null 2>&1; then
+        DATA=$(docker volume inspect -f '{{ .Mountpoint }}' "$VOLUME")
+        [ -d "$DATA" ] || die "không đọc được volume $VOLUME để biết đã có dữ liệu chưa"
+    else DATA=; fi
+    for file in server.json client.json; do
+        [ ! -e "$DIR/state/$file" ] && { [ -z "$DATA" ] || [ ! -e "$DATA/$file" ]; } || die "máy này đã cài LHTunnel ($NAME) xong rồi, không ghi đè. Nâng cấp: xem trang Hướng dẫn"
+    done
+    # Cài dở (không tải được image, mã sai): dọn container cũ rồi làm lại.
+    local AGAIN=
+    if [ -f "$DIR/compose.yml" ] && grep -q "^# LHTunnel $MODE:" "$DIR/compose.yml"; then
+        AGAIN=1; echo "==> Lần cài trước chưa xong, làm lại"
+        (cd "$DIR" && $COMPOSE -f compose.yml down </dev/null)
+    fi
+    # Không ghi đè thứ của chương trình khác.
     local WHAT=
-    if [ -d "$DIR" ] && [ -n "$(ls -A "$DIR")" ]; then WHAT="thư mục $DIR"
+    if [ -z "$AGAIN" ] && [ -d "$DIR" ] && [ -n "$(ls -A "$DIR")" ]; then WHAT="thư mục $DIR"
     elif docker container inspect "$NAME" >/dev/null 2>&1; then WHAT="container $NAME"
     elif [ -e "/sys/class/net/$NAME" ]; then WHAT="interface $NAME"; fi
     [ -z "$WHAT" ] || die "$WHAT đã có trên máy này. Muốn cài thêm bản nữa thì chạy lại lệnh, thay 'sudo bash' bằng: sudo LHT_HOME=${DIR}2 bash"
 
-    mkdir -p "$DIR/state"
-    chmod 755 "$DIR"; chmod 700 "$DIR/state"
+    mkdir -p "$DIR"; chmod 755 "$DIR"
     cat > "$DIR/compose.yml" <<'END'
 @COMPOSE@
 END
     if [ "$NAME" != lht ] || [ "$DIR" != /opt/lht ]; then
-        sed -i -e "s#/opt/lht/state#$DIR/state#" -e "s#^  lht:#  $NAME:#" -e "s#container_name: lht#container_name: $NAME#" \
+        sed -i -e "s#lht-state#$VOLUME#" -e "s#^  lht:#  $NAME:#" -e "s#container_name: lht#container_name: $NAME#" \
             -e "s#^\( *\)WG_MODE:.*#&\n\1WG_NAME: \"$NAME\"#" "$DIR/compose.yml"
     fi
 

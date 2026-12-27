@@ -178,6 +178,11 @@ class Web:
         with self.lock:
             self.failures.pop(ip, None)
 
+    def confirm(self, otp):
+        """For what a session alone may not do. Asks for the one-time code only where that is on."""
+        if self.app.config().get("otp_secret") and not self.use_otp(otp):
+            raise Refused(403, "Sai mã OTP")
+
     def stamp(self):
         """Changes with the password and with the second step, which ends every session."""
         config = self.app.config()
@@ -264,10 +269,8 @@ class Web:
         """Mode client: a machine that uses this gateway; existing: the program takes over a client made on the page. Mode gateway: another gateway with its own hostname."""
         if mode == "client":
             if existing:
-                if self.peers.lookup(name).get("agent"):
-                    raise Refused(409, "Máy này đã cài chương trình. Muốn cài lại: xóa rồi thêm mới")
-            else:
-                self.peers.check_name(name)
+                return self.commands(self.peers.install_code(name), name, mode, "", 0)
+            self.peers.check_name(name)
             domain = ""
         elif mode == "gateway":
             domain = domain.strip().lower() if isinstance(domain, str) else ""
@@ -284,9 +287,25 @@ class Web:
             self._clean()
             for old in [k for k, value in self.links.items() if value[1:4] == (name, mode, domain)]:
                 del self.links[old]
-            self.links[token_hash(code)] = (time.monotonic() + LINK_SECONDS, name, mode, domain, limits, existing)
+            self.links[token_hash(code)] = (time.monotonic() + LINK_SECONDS, name, mode, domain, limits)
+        return self.commands(code, name, mode, domain, LINK_SECONDS // 60)
+
+    def link(self, code):
+        """(name, mode, domain, limits, whether the client exists already) of an install code."""
+        with self.lock:
+            self._clean()
+            entry = self.links.get(token_hash(code))
+        if entry is not None:
+            return entry[1:] + (False,)
+        for name, client in self.app.config()["clients"].items():
+            if client.get("install_code") and hmac.compare_digest(client["install_code"].encode(), code.encode()):
+                return name, "client", "", None, True
+        raise Refused(404, "Link cài đã dùng hoặc hết hạn; hãy tạo link mới")
+
+    def commands(self, code, name, mode, domain, minutes):
+        """minutes: how long the code works; 0 when it does so until the client is installed."""
         base = "%s/punch/-/i/%s" % (self.app.config()["url"], code)
-        answer = {"mode": mode, "name": name or domain, "minutes": LINK_SECONDS // 60,
+        answer = {"mode": mode, "name": name or domain, "minutes": minutes,
                   "windows": "irm %s/windows.ps1 | iex" % base, "windows_file": "/punch/-/i/%s/LHT-Windows-%s.zip" % (code, mode),
                   "docker": "curl -4fsSL %s/docker.sh | sudo bash" % base, "compose": self.compose(mode, domain, code)}
         if mode == "client":
@@ -297,12 +316,8 @@ class Web:
         return compose(mode, DOMAIN=domain) if mode == "gateway" else compose(mode, PUNCH_URL=self.app.config()["url"], PUNCH_CODE=code)
 
     def download(self, code, name):
-        with self.lock:
-            self._clean()
-            entry = self.links.get(token_hash(code))
-        if entry is None:
-            raise Refused(404, "Link cài đã dùng hoặc hết hạn; hãy tạo link mới")
-        url, mode, domain = self.app.config()["url"], entry[2], entry[3]
+        _, mode, domain, _, _ = self.link(code)
+        url = self.app.config()["url"]
         if name == "LHT-Windows-%s.zip" % mode:
             return windows_package({"mode": mode, "domain": domain} if mode == "gateway" else {"mode": mode, "url": url, "code": code}), "application/zip"
         if name == "lht-docker-%s.tar.gz" % mode:
@@ -318,16 +333,16 @@ class Web:
     def enroll(self, code, key, app=False):
         if not isinstance(code, str):
             raise Refused(400, "code missing")
+        name, _, _, _, existing = self.link(code)
+        if existing:  # Two callers cannot both use it: the second finds an installed client.
+            return self.peers.adopt(name, key, app=app is True)
         with self.lock:
-            self._clean()
             entry = self.links.get(token_hash(code))
             if entry is not None and entry[2] == "client":
                 del self.links[token_hash(code)]  # Taken now: two callers cannot both use it.
         if entry is None or entry[2] != "client":
             raise Refused(404, "Link cài đã dùng hoặc hết hạn; hãy tạo link mới")
         try:
-            if entry[5]:
-                return self.peers.adopt(entry[1], key, app=app is True)
             return self.peers.add(entry[1], key, agent=True, app=app is True, limits=entry[4])
         except Exception:
             with self.lock:

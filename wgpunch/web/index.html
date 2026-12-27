@@ -136,7 +136,7 @@
     </section>
     <section>
       <h2>Sao lưu và khôi phục</h2>
-      <p>File gồm khóa của gateway, danh sách máy và cấu hình, được mã hóa bằng mật khẩu bạn đặt. Không gồm tài khoản đăng nhập trang này.</p>
+      <p>File gồm khóa của gateway, danh sách máy và cấu hình. Đặt mật khẩu thì file được mã hóa. Không gồm tài khoản đăng nhập trang này.</p>
       <form id="backup">
         <fieldset>
           <legend>Việc cần làm</legend>
@@ -147,14 +147,13 @@
         <label for="file">File sao lưu (.lht)</label>
         <input id="file" type="file" accept=".lht">
         </div>
-        <label for="phrase">Mật khẩu của file (từ 10 ký tự)</label>
-        <input id="phrase" type="password" minlength="10" maxlength="200" autocomplete="off" required>
+        <label for="phrase">Mật khẩu của file (từ 10 ký tự, để trống nếu không dùng)</label>
+        <input id="phrase" type="password" minlength="10" maxlength="200" autocomplete="off">
         <div id="backupAgain">
         <label for="phrase2">Nhập lại mật khẩu của file</label>
         <input id="phrase2" type="password" autocomplete="off">
+        <p id="phraseWarning" class="error">Không đặt mật khẩu: ai có file này là có mọi khóa VPN. Hãy cất kỹ.</p>
         </div>
-        <label for="backupPassword">Mật khẩu đăng nhập trang này</label>
-        <input id="backupPassword" type="password" autocomplete="current-password" required>
         <div id="backupOtp" hidden>
         <label for="otp3">Mã OTP (6 số trong ứng dụng)</label>
         <input id="otp3" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
@@ -162,7 +161,7 @@
         <button id="backupGo">Tải bản sao lưu</button>
         <p class="note" role="status"></p>
       </form>
-      <p class="muted">Quên mật khẩu của file thì không mở lại được. Khôi phục sẽ thay toàn bộ máy đang có trên gateway này.</p>
+      <p class="muted">File có mật khẩu mà quên thì không mở lại được. Khôi phục sẽ thay toàn bộ máy đang có trên gateway này.</p>
     </section>
     <section id="otpBox">
       <h2>Mã OTP khi đăng nhập</h2>

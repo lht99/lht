@@ -62,16 +62,30 @@ jobs:
           docker exec lht python /app/healthcheck.py
       - name: The install command of the page
         run: |
-          docker rm -f lht && sudo ip link del lht && sudo rm -rf /opt/lht
+          docker rm -f lht && sudo ip link del lht && docker volume rm lht-state
           # The image of this commit instead of the published one.
           python3 - > /tmp/install.sh <<'END'
           from wgpunch import web
-          text = web.compose("gateway", DOMAIN="punch.example.com") + '      ENDPOINT: "1.1.1.1:51888"'
+          text = web.compose("gateway", DOMAIN='punch.example.com"\n      ENDPOINT: "1.1.1.1:51888')
           text = text.replace("lht99/lhtpunch:latest", "lht:test").replace("    pull_policy: always\n", "")
           print(web.asset("docker.sh").replace("@MODE@", "gateway").replace("@COMPOSE@", text).replace("$COMPOSE -f compose.yml pull", "true"))
           END
           sudo LHT_HOME=/opt/lht2 bash < /tmp/install.sh | tee /tmp/install.log
           grep -q 'Mã cài đặt: [0-9]' /tmp/install.log
           sudo docker exec lht2 wg show lht2
-          sudo test -f /opt/lht2/state/server.json
+          sudo test -f "$(docker volume inspect -f '{{ .Mountpoint }}' lht2-state)/server.json"
           if sudo LHT_HOME=/opt/lht2 bash < /tmp/install.sh; then echo "installed over an existing one"; exit 1; fi
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: The install command of a client, with a real gateway
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq wireguard-tools iptables
+          docker build -q -t lht:test .
+          sudo bash tests/install.sh > install.txt 2>&1 || FAILED=1
+          cat install.txt
+          if [ -n "$FAILED" ]; then
+            tail -c 3500 install.txt | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' | sed 's/^/::error::/'; echo
+            exit 1
+          fi

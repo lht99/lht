@@ -25,10 +25,11 @@ Dựng lần đầu: xem [README.md](README.md). Trang này chỉ dùng khi cầ
 
 ## Client bằng Docker
 
-Lấy lệnh hoặc compose ở **Thêm máy → Máy tính, VPS, NAS**. Mã trong đó dùng một lần, trong 30 phút; cài xong để nguyên trong compose cũng được.
+Lấy lệnh hoặc compose ở **Thêm máy → Máy tính, VPS, NAS**. Mã trong đó không hết hạn, dùng được tới khi máy cài xong; cài xong để nguyên
+trong compose cũng được. Lộ lệnh khi chưa cài thì bấm **Cấp QR mới** để hủy.
 
 Toàn bộ mạng của máy đi qua gateway, trừ LAN. SSH từ Internet vào máy đó sẽ mất, nên chỉ cài khi còn cách vào khác.
-Dừng container thì mạng trở lại như cũ. Một máy chỉ chạy một chế độ với một thư mục dữ liệu.
+Dừng container thì mạng trở lại như cũ. Một máy chỉ chạy một chế độ với một volume dữ liệu.
 
 ## Các máy thấy nhau
 
@@ -55,7 +56,8 @@ Tạo hai ứng dụng Bypass **trước**, để điện thoại và client kh�
 Trên trang quản trị: **Cài đặt → Sao lưu và khôi phục**. Đổi VPS: dựng gateway mới với cùng `DOMAIN`, trỏ tunnel sang, tạo tài khoản, rồi khôi phục.
 Client Windows, Linux và Docker tự nhận IP mới; điện thoại và máy dùng file `.conf` phải nhập lại QR hoặc file.
 
-`/opt/lht/state` chứa khóa bí mật, không gửi cho ai.
+Dữ liệu nằm trong volume `lht-state` của Docker (bản cài trước 1.5.1: thư mục ghi ở dòng `volumes`). Volume này chứa khóa bí mật, không gửi cho ai;
+xóa nó là mất toàn bộ máy và cấu hình.
 
 ## Các biến
 
@@ -70,11 +72,11 @@ Client Windows, Linux và Docker tự nhận IP mới; điện thoại và máy 
 | `ENDPOINT` | tự tìm | IP public:port của gateway, lần chạy đầu |
 | `PUNCH_URL`, `PUNCH_CODE` | | client: đã điền sẵn trong compose lấy ở trang quản trị |
 
-Hai bản trên một máy: đổi `container_name`, thư mục dữ liệu và `WG_NAME`; hai gateway còn phải khác `HTTP_PORT`, `UDP_PORT`, `NETWORK`.
+Hai bản trên một máy: đổi `container_name`, tên volume (`name: lht-state`) và `WG_NAME`; hai gateway còn phải khác `HTTP_PORT`, `UDP_PORT`, `NETWORK`.
 
 ## Gỡ gateway
 
-Xóa stack, chạy `sudo ip link del lht`, rồi xóa `/opt/lht`.
+Xóa stack, chạy `sudo ip link del lht`, rồi `sudo docker volume rm lht-state` để xóa dữ liệu. Có `/opt/lht` thì xóa luôn.
 
 ## Bảo mật
 
@@ -97,4 +99,4 @@ trang Release. GHCR lúc đầu là riêng tư, đổi ở GitHub → Packages �
 
 Không dùng GitHub Actions thì chạy trên máy Linux có buildx: `sudo docker login`, `sudo docker login ghcr.io`, rồi `sudo bash release.sh`.
 
-Image không chứa khóa, mật khẩu hay tên miền: chúng chỉ nằm trong `/opt/lht/state` của từng máy. Image công khai thì ai cũng đọc được mã nguồn.
+Image không chứa khóa, mật khẩu hay tên miền: chúng chỉ nằm trong volume dữ liệu của từng máy. Image công khai thì ai cũng đọc được mã nguồn.

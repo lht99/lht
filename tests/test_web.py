@@ -15,7 +15,7 @@ import zipfile
 from unittest import mock
 
 from tests.test_punch import KEY, SERVER_KEY, FakeWg, puncher
-from wgpunch import files, totp
+from wgpunch import files, totp, web
 from wgpunch.peers import without_peer
 from wgpunch.server import HttpServer, PunchServer, make_handler, token_hash
 from wgpunch.web import new_setup_code, password_hash
@@ -185,7 +185,7 @@ class WebTest(unittest.TestCase):
         for wanted in ({"name": "nas"}, {"mode": "gateway", "domain": "gw2.example.com"}):
             data = self.post("/api/link", wanted)[1]
             code, text = data["docker"].split("/")[6], data["compose"]
-            for line in ("    image: lht99/lhtpunch:latest\n", "    pull_policy: always\n", "      - /opt/lht/state:/state\n", '      WG_MODE: "%s"\n' % data["mode"]):
+            for line in ("    image: lht99/lhtpunch:latest\n", "    pull_policy: always\n", "      - lht-state:/state\n", '      WG_MODE: "%s"\n' % data["mode"]):
                 self.assertIn(line, text)
             self.assertNotIn("example.com", text.replace(URL, "").replace("gw2.example.com", ""))
             self.assertNotIn("MA_CAI", text)
@@ -203,6 +203,16 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post("/api/share", {"name": "pc", "user": "guest"})[0], 200)
         data = self.post("/api/link", {"name": "pc", "existing": True})[1]
         code, key = data["docker"].split("/")[6], "D" * 42 + "A="
+        self.assertEqual(self.post("/api/link", {"name": "pc", "existing": True})[1], data)  # The same until it is used,
+        with mock.patch.object(web.time, "monotonic", lambda now=time.monotonic(): now + 10 ** 7):
+            self.assertEqual(self.raw("GET", "/punch/-/i/%s/docker.sh" % code)[0].status, 200)  # for ever,
+        self.app.web = web.Web(self.app, self.app.peers)  # and after a restart.
+        self.login()
+        self.assertNotIn(code, json.dumps(self.post("/api/status")[1]))
+        self.post("/api/new-qr", {"name": "pc"})  # Takes the command back.
+        self.assertEqual(self.raw("GET", "/punch/-/i/%s/docker.sh" % code)[0].status, 404)
+        self.post("/api/share", {"name": "pc", "user": "guest"})
+        code = self.post("/api/link", {"name": "pc", "existing": True})[1]["docker"].split("/")[6]
         self.assertTrue(self.post("/api/qr", {"name": "pc"})[0] == 200)  # Nothing changes before the program is installed.
         for bad, status in (("bad", 400), (None, 400), (KEY, 409), (NEW, 409), (SERVER_KEY, 400)):
             self.assertEqual(self.post("/enroll", {"code": code, "public_key": bad})[0], status)
@@ -608,8 +618,16 @@ class WebTest(unittest.TestCase):
         self.post("/api/share", {"name": "phone", "user": "ban"})
         self.post("/api/access", {"name": "laptop", "blocked": True, "until": 0})
         self.assertEqual(self.post("/api/settings", {"endpoint": "1.1.1.1:51888", "internet": True, "dns": "", "between": False})[0], 200)
-        self.assertEqual(self.post("/api/backup", {"password": "wrong"}, ip="1.0.0.5")[0], 403)
-        status, data = self.post("/api/backup", {"password": "right"})
+        cookie, self.cookie = self.cookie, None
+        self.assertEqual((self.post("/api/backup")[0], self.post("/api/restore", {"data": {}})[0]), (401, 401))
+        self.cookie = cookie
+        plain = files.load(self.path)
+        files.save(self.path, dict(plain, otp_secret="A" * 32))  # With one-time codes one is asked for here too.
+        self.cookie = "__Host-wgpunch=" + self.app.web.new_session()
+        self.assertEqual((self.post("/api/backup")[0], self.post("/api/restore", {"data": {}, "otp": "000"})[0]), (403, 403))
+        files.save(self.path, plain)
+        self.cookie = cookie
+        status, data = self.post("/api/backup")
         self.assertEqual((status, sorted(data["clients"]), data["server"]), (200, ["laptop", "phone"], {"private_key": key("P"), "address": "10.88.88.1/24", "port": 51888}))
         self.assertEqual(data["others"], [{"public_key": key("X"), "allowed": "10.88.88.50/32"}])
         for word in ("admin_password", "PostUp", "otp"):
@@ -633,10 +651,10 @@ class WebTest(unittest.TestCase):
                        lambda d: d["clients"]["phone"].update(public_key=KEY), lambda d: d["clients"]["phone"].update(dns="x\ny", internet=True),
                        lambda d: d["clients"]["phone"].update(until="1"), lambda d: d["others"].append("x"), lambda d: d["others"][0].update(allowed=""),
                        lambda d: d["clients"]["phone"]["share"].update(user="a\nb"), lambda d: d.update(clients=[]), lambda d: d.update(server=None), lambda d: d["server"].update(address=None)):
-            self.assertEqual(self.post("/api/restore", {"password": "right", "data": broken(change)})[0], 400)
-        self.assertEqual(self.post("/api/restore", {"password": "right", "data": None})[0], 400)
+            self.assertEqual(self.post("/api/restore", {"data": broken(change)})[0], 400)
+        self.assertEqual(self.post("/api/restore", {"data": None})[0], 400)
         self.assertEqual(self.text(), kept)
-        self.assertEqual(self.post("/api/restore", {"password": "right", "data": data})[1], {"clients": 2})
+        self.assertEqual(self.post("/api/restore", {"data": data})[1], {"clients": 2})
         self.assertTrue(restarted.wait(5))
         config = files.load(self.path)
         self.assertEqual((config["endpoint"], config["url"], config["restored"]), ("9.9.9.9:51888", URL, True))
@@ -656,7 +674,7 @@ class WebTest(unittest.TestCase):
         big = {"password": "x", "data": "x" * 5000}
         self.assertEqual(self.post("/api/restore", big)[0], 413)
         self.login()
-        self.assertEqual(self.post("/api/restore", big)[0], 403)
+        self.assertEqual(self.post("/api/restore", big)[0], 400)
         self.assertEqual(self.post("/api/login", dict(big, username="a"))[0], 413)
 
     def test_punch_code_changes(self):

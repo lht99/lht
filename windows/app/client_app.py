@@ -222,12 +222,13 @@ def handler(app, port):
 
         def do_POST(self):
             host, length = self.headers.get("Host"), self.headers.get("Content-Length", "")
+            body = self.rfile.read(min(int(length), 65536)) if length.isdigit() else b""  # First: closing with unread data can lose the answer.
             if host not in hosts or self.headers.get("Origin") != "http://" + host:
                 return self.reply(403, {"error": "Yêu cầu không đến từ trang này"})
             if not length.isdigit() or int(length) > 4096:
                 return self.reply(413, {"error": "too large"})
             try:
-                data = json.loads(self.rfile.read(int(length)) or b"{}")
+                data = json.loads(body or b"{}")
                 self.reply(200, app.call(self.path, data if isinstance(data, dict) else {}))
             except (ValueError, WgError) as exc:
                 self.reply(400, {"error": str(exc)})

@@ -9,7 +9,7 @@ Cần: Linux (VPS, NAS) có Docker, WireGuard trong kernel, và một Cloudflare
 
 1. **Dán compose.** Portainer: Stacks → Add stack → tên `lht` → Web editor. Sửa `DOMAIN` rồi bấm Deploy the stack.
 
-   NAS Synology: tạo thư mục `docker/lht/state` trong File Station và đổi `/opt/lht/state` thành `/volume1/docker/lht/state`.
+   VPS, NAS và Linux dùng chung đoạn này; Docker tự tạo chỗ lưu dữ liệu `lht-state`.
 
 ```yaml
 services:
@@ -32,10 +32,14 @@ services:
       - /tmp
       - /run
     volumes:
-      - /opt/lht/state:/state
+      - lht-state:/state
     environment:
       WG_MODE: "gateway"
       DOMAIN: "punch.example.com"
+
+volumes:
+  lht-state:
+    name: lht-state
 ```
 
    Không có Portainer: lưu thành `/opt/lht/compose.yml`, chạy `cd /opt/lht && sudo docker compose up -d`.
@@ -61,6 +65,8 @@ Portainer: mở stack → Update the stack, bật **Re-pull image**. Dòng lện
     cd /opt/lht && sudo docker compose pull && sudo docker compose up -d
 
 Máy, khóa và cấu hình được giữ nguyên.
+
+**Bản cài trước 1.5.1:** giữ nguyên dòng `volumes` đang có trong stack (ví dụ `/opt/lht/state:/state`). Đổi sang `lht-state` thì container không thấy dữ liệu cũ.
 
 ## Xem thêm
 

@@ -19,8 +19,12 @@ services:
       - /tmp
       - /run
     volumes:
-      - /opt/lht/state:/state          # NAS Synology: /volume1/docker/lht/state (tạo thư mục trước)
+      - lht-state:/state             # Docker tự tạo, máy nào cũng dùng được. Bản cài trước 1.5.1: giữ dòng cũ
     environment:
       WG_MODE: "client"
       PUNCH_URL: "https://punch.example.com"   # trang của gateway
       PUNCH_CODE: "MA_CAI"                     # lấy ở trang quản trị: Thêm máy, đã điền sẵn
+
+volumes:
+  lht-state:
+    name: lht-state

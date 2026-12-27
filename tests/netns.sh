@@ -231,7 +231,7 @@ phone_down
 ask /api/access '{"name":"phone","blocked":false,"until":0,"quota":0,"reset":true}'; echo
 
 step "Backup, a new gateway, restore: the phone connects without a new QR code"
-ask /api/backup '{"password":"only for this test"}' > "$W/backup.json"
+ask /api/backup '{}' > "$W/backup.json"
 KEY=$(on gw wg show lht public-key)
 pkill -f 'wgpunch.start' || true
 sleep 1
@@ -243,7 +243,7 @@ account gw2
 python3 - "$W" <<'PY'
 import json, sys
 folder = sys.argv[1]
-json.dump({"password": "only for this test", "data": json.load(open(folder + "/backup.json"))}, open(folder + "/restore.json", "w"))
+json.dump({"data": json.load(open(folder + "/backup.json"))}, open(folder + "/restore.json", "w"))
 PY
 ask /api/restore "@$W/restore.json"; echo
 until_ok 30 bash -c "[ \"\$(ip netns exec gw wg show lht public-key 2>/dev/null)\" = '$KEY' ]"
