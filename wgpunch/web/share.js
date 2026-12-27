@@ -14,7 +14,7 @@ $("enter").querySelector("form").onsubmit = async (event) => {
     if (!res.ok) throw new Error(r.error || "Lỗi HTTP " + res.status);
     const first = el("section"), second = el("section"), open = el("a", "Mở trang punch", "button");
     open.href = new URL(r.link).pathname;
-    first.append(el("h2", "1. Thêm vào ứng dụng WireGuard"), wireguard(r));
+    first.append(el("h2", "1. Thêm vào ứng dụng WireGuard"), wireguard(r), el("p", "Đang mở trên chính điện thoại này thì không quét được: bấm Tải file .conf, rồi trong ứng dụng WireGuard bấm + → Create from file or archive.", "muted"));
     if (r.until) first.prepend(el("p", `Dùng được tới ${new Date(r.until * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}.`));
     const gb = (n) => (n / 1024 ** 3).toFixed(n < 1024 ** 3 ? 2 : 1) + " GB";
     if (r.quota) first.prepend(el("p", `Dung lượng: đã dùng ${gb(r.used)} trong ${gb(r.quota)}.`));

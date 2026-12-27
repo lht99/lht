@@ -39,3 +39,4 @@ nav strong { padding: 8px 12px; color: var(--main); }
 details p, details ol { margin-top: 10px; }
 #otpQr img { width: min(100%, 220px); display: block; margin: 10px 0; } button.danger { margin-right: 8px; }
 .quick { margin: 0 0 12px; } .quick button { padding: 6px 10px; }
+#shown img { width: min(100%, 320px); height: auto; display: block; margin: 10px 0; }
