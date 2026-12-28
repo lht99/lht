@@ -25,8 +25,8 @@ Dựng lần đầu: xem [README.md](README.md). Trang này chỉ dùng khi cầ
 
 ## Client bằng Docker
 
-Lấy lệnh hoặc compose ở **Thêm máy → Máy tính, VPS, NAS**. Mã trong đó không hết hạn, dùng được tới khi máy cài xong; cài xong để nguyên
-trong compose cũng được. Lộ lệnh khi chưa cài thì bấm **Cấp QR mới** để hủy.
+Lấy lệnh hoặc compose ở **Thêm máy → Máy tính, NAS, VPS**. Mã trong đó không hết hạn, dùng được tới khi máy cài xong; cài xong để nguyên
+trong compose cũng được. Lộ lệnh khi chưa cài thì bấm tên máy → **Nâng cao → Cấp QR** để hủy.
 
 Toàn bộ mạng của máy đi qua gateway, trừ LAN. SSH từ Internet vào máy đó sẽ mất, nên chỉ cài khi còn cách vào khác.
 Dừng container thì mạng trở lại như cũ. Một máy chỉ chạy một chế độ với một volume dữ liệu.

@@ -7,13 +7,18 @@
 <body>
 <nav aria-label="Menu">
   <strong>LHTunnel</strong>
-  <a href="/#clients">Client</a>
-  <a href="/#add">Thêm máy</a>
-  <a href="/#wol">Bật máy (WOL)</a>
-  <a href="/punch">Punch</a>
-  <a href="/ip">Xem IP</a>
-  <a href="/punch/-/guide" aria-current="page">Hướng dẫn</a>
-  <a href="/#settings">Cài đặt</a>
+  <a class="i-home" href="/#home">Tổng quan</a>
+  <a class="i-client" href="/#clients">Client</a>
+  <a class="i-power" href="/#wol">Bật máy</a>
+  <a class="i-gear" href="/#settings">Cài đặt</a>
+  <details id="tools">
+    <summary class="i-tools">Tiện ích</summary>
+    <div>
+      <a href="/punch">Punch</a>
+      <a href="/ip">Xem IP</a>
+      <a href="/punch/-/guide" aria-current="page">Hướng dẫn</a>
+    </div>
+  </details>
 </nav>
 <main>
   <h1>Hướng dẫn</h1>
@@ -22,7 +27,8 @@
     <ul class="dots">
       <li><a href="/punch">Trang punch</a>: mở trước khi bật WireGuard</li>
       <li><a href="/ip">Xem IP</a>: kiểm tra đã đi qua gateway chưa</li>
-      <li><a href="/#clients">Danh sách client</a>: QR, link punch và nút Punch ngay của từng máy</li>
+      <li><a href="/#home">Tổng quan</a>: máy sắp hết hạn, gần hết dung lượng, mất kết nối lâu</li>
+      <li><a href="/#clients">Danh sách client</a>: QR, file .conf và link punch của từng máy</li>
       <li><a href="/#add">Thêm máy</a></li>
       <li><a href="/#gateway">Dựng gateway mới bằng Docker</a></li>
       <li><a href="/#settings">Cài đặt, sao lưu và khôi phục</a></li>
@@ -36,7 +42,7 @@
   <section id="punchLinks" hidden>
     <h2>Link punch của từng máy</h2>
     <ul id="punchList" class="dots"></ul>
-    <p class="muted">Mở trên chính máy cần kết nối. Lần đầu máy đó hỏi mã punch: xem trong chi tiết <a href="/#clients">client</a>.</p>
+    <p class="muted">Mở trên chính máy cần kết nối. Lần đầu máy đó hỏi mã punch: gửi link có sẵn mã bằng nút Chép link punch trong <a href="/#clients">Client</a>.</p>
   </section>
   <section>
     <h2>Cài điện thoại</h2>
@@ -51,7 +57,7 @@
     <h2>Mỗi lần kết nối</h2>
     <ol>
       <li>Tắt WireGuard nếu đang bật.</li>
-      <li>Mở <a href="/punch">trang punch</a> của máy, hoặc bấm <strong>Punch ngay</strong> trong chi tiết <a href="/#clients">client</a>. Chờ dòng <strong>Bật WireGuard được rồi</strong>.</li>
+      <li>Mở <a href="/punch">trang punch</a> của máy, hoặc mở <a href="/#clients">Client</a>, bấm tên máy → <strong>Kết nối</strong> → <strong>Link punch</strong>. Chờ dòng <strong>Bật WireGuard được rồi</strong>.</li>
       <li>Bật WireGuard trong vòng 90 giây.</li>
       <li>Mở <a href="/ip">Xem IP</a> để kiểm tra đã đi qua gateway chưa.</li>
     </ol>
@@ -60,7 +66,7 @@
   <section>
     <h2>Cài máy tính, VPS, NAS</h2>
     <ol>
-      <li>Mở <a href="/#add">Thêm máy</a>, chọn <strong>Máy tính, VPS, NAS</strong>, nhập tên, bấm Tạo client. QR và file .conf có ngay.</li>
+      <li>Mở <a href="/#add">Thêm máy</a>, chọn <strong>Máy tính, NAS, VPS</strong>, nhập tên, bấm Tạo máy. QR và file .conf có ngay.</li>
       <li><strong>Windows:</strong> chọn một trong ba cách: file .conf với ứng dụng WireGuard (mở link punch trước mỗi lần bật), lệnh PowerShell, hoặc gói .zip có Install.cmd.</li>
       <li><strong>VPS, NAS, Linux:</strong> chọn loại máy rồi làm theo từng bước.</li>
     </ol>
@@ -85,7 +91,7 @@
   <section>
     <h2>Bật máy từ xa (WOL)</h2>
     <ol>
-      <li>Mở <a href="/#wol">Bật máy (WOL)</a>, thêm tên và địa chỉ MAC của máy cần bật. Chỉ làm một lần.</li>
+      <li>Mở <a href="/#wol">Bật máy</a>, thêm tên và địa chỉ MAC của máy cần bật. Chỉ làm một lần.</li>
       <li>Bấm <strong>Bật</strong>. Không cần bật VPN trước.</li>
     </ol>
     <p>Lệnh được gửi vào mạng LAN của gateway. Client cài bằng Docker, Windows hoặc Linux đang kết nối cũng gửi vào mạng LAN của nó trong 20 giây, nên gateway là VPS vẫn bật được máy ở nhà. Client phải từ bản 1.6.0.</p>
@@ -102,7 +108,7 @@
     <ul class="dots">
       <li><strong>Trang punch không tải:</strong> WireGuard đang bật mà chưa nối được. Tắt nó đi rồi mở lại trang.</li>
       <li><strong>Vẫn báo chưa kết nối:</strong> thử Wi-Fi. Mạng 4G thường đổi port nên punch có thể không được.</li>
-      <li><strong>Cần xem lại mã QR:</strong> bấm vào tên máy ở trang <a href="/#clients">Client</a>. Mất điện thoại thì bấm Cấp QR mới để khóa cũ hết hiệu lực.</li>
+      <li><strong>Cần xem lại mã QR:</strong> bấm vào tên máy ở trang <a href="/#clients">Client</a>, mở tab Kết nối. Mất điện thoại thì mở tab Nâng cao, bấm Cấp QR mới để khóa cũ hết hiệu lực.</li>
     </ul>
   </section>
 </main>

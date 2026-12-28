@@ -24,7 +24,7 @@ async function savePicture(img, name) {
 const saveConf = (r) => save(new Blob([r.conf], { type: "application/octet-stream" }), `${r.name.slice(0, 15)}.conf`);
 
 // The QR code of WireGuard with its downloads, drawn on request.
-function wireguard(r) {
+function wireguard(r, file = true) {  // file: with a button for the .conf file
   const box = el("div"), img = image(`Mã QR WireGuard của ${r.name}`, r.qr), row = el("div", "", "buttons"), more = el("details"), note = el("p", "", "error");
   const button = (text, work) => {
     const b = el("button", text, "plain");
@@ -33,7 +33,7 @@ function wireguard(r) {
     return b;
   };
   row.append(button("Tải ảnh QR", () => savePicture(img, `wireguard-${r.name}.png`)),
-    button("Tải file .conf", () => saveConf(r)));
+    ...(file ? [button("Tải file .conf", () => saveConf(r))] : []));
   more.append(el("summary", "Xem cấu hình dạng chữ"), el("pre", r.conf));
   box.append(el("p", "Quét bằng ứng dụng WireGuard: + → Scan from QR code. Mã chứa khóa bí mật, đừng gửi cho người khác.", "muted"), img, row, note, more);
   return box;

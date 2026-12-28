@@ -3,7 +3,7 @@
 **VPN WireGuard tự dựng, chạy bằng một container Docker, trong đa số trường hợp không cần mở port trên router.**
 
 - **Điện thoại** quét mã QR. **Windows, VPS, NAS, Linux** dán một lệnh.
-- **Trang quản trị trên web:** thêm máy, đặt hạn dùng và dung lượng, khóa máy, chia sẻ, sao lưu.
+- **Trang quản trị trên web:** xem máy nào cần chú ý, thêm máy, đặt hạn dùng và dung lượng, khóa máy, chia sẻ, sao lưu.
 - **Bật máy từ xa (WOL)** cho máy trong mạng LAN.
 - **Đi thẳng:** Cloudflare Tunnel chỉ giúp hai bên biết địa chỉ của nhau, dữ liệu VPN không qua Cloudflare.
 
@@ -85,7 +85,7 @@ Khi cài trên VPS, mọi kết nối của máy sẽ đi qua gateway và SSH b�
 
 ## Bật máy từ xa (WOL)
 
-Mở **Bật máy (WOL)**, thêm tên và địa chỉ MAC của máy, rồi bấm **Bật**. Không cần bật VPN trước.
+Mở **Bật máy**, thêm tên và địa chỉ MAC của máy, rồi bấm **Bật**. Không cần bật VPN trước.
 
 Lệnh được gửi vào mạng LAN của gateway và của mọi client đang kết nối cài bằng lệnh, gói `.zip` hoặc Docker. Gateway là VPS thì cần một client như vậy
 (từ bản 1.6.0) trong mạng của máy cần bật.

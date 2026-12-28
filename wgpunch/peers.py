@@ -297,13 +297,17 @@ class Peers:
         client = self.lookup(name)
         if not client.get("private_key"):
             raise Refused(409, "Máy này chưa có QR lưu sẵn. Bấm Cấp QR mới một lần để tạo")
+        return self.describe_now(name), client["private_key"]
+
+    def describe_now(self, name):
+        """The description of a client that exists, at the address that it has in WireGuard."""
         allowed = next((s["address"] for s in self.status() if s["name"] == name), "")
         if not allowed:
             raise Refused(409, "Máy này không có trong WireGuard. Hãy xóa rồi thêm lại")
         found = re.search(r"(?m)^\s*Address\s*=\s*([0-9.]+/[0-9]+)", self.conf())
         own = ipaddress.ip_interface(found.group(1))
         address = allowed.replace(",", " ").split()[0].split("/")[0]
-        return self.describe(self.app.config(), name, "%s/%d" % (address, own.network.prefixlen), own), client["private_key"]
+        return self.describe(self.app.config(), name, "%s/%d" % (address, own.network.prefixlen), own)
 
     def remove(self, name):
         with self.lock:

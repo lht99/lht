@@ -7,13 +7,18 @@
 <body>
 <nav aria-label="Menu">
   <strong>LHTunnel</strong>
-  <a href="/#clients">Client</a>
-  <a href="/#add">Thêm máy</a>
-  <a href="/#wol">Bật máy (WOL)</a>
-  <a href="/punch" aria-current="page">Punch</a>
-  <a href="/ip">Xem IP</a>
-  <a href="/punch/-/guide">Hướng dẫn</a>
-  <a href="/#settings">Cài đặt</a>
+  <a class="i-home" href="/#home">Tổng quan</a>
+  <a class="i-client" href="/#clients">Client</a>
+  <a class="i-power" href="/#wol">Bật máy</a>
+  <a class="i-gear" href="/#settings">Cài đặt</a>
+  <details id="tools">
+    <summary class="i-tools">Tiện ích</summary>
+    <div>
+      <a href="/punch" aria-current="page">Punch</a>
+      <a href="/ip">Xem IP</a>
+      <a href="/punch/-/guide">Hướng dẫn</a>
+    </div>
+  </details>
 </nav>
 <main>
   <h1>Punch</h1>
@@ -61,7 +66,7 @@
       <li><strong>Trang không tải:</strong> WireGuard đang bật mà chưa nối được. Tắt nó đi rồi mở lại trang.</li>
       <li><strong>Báo chưa kết nối:</strong> bấm Thử lại rồi bật WireGuard ngay. Vẫn không được thì đổi sang Wi-Fi, vì 4G hay đổi port.</li>
       <li><strong>Vừa mất kết nối:</strong> chờ khoảng 30 giây rồi thử lại.</li>
-      <li><strong>Hỏi mã punch:</strong> đổi trình duyệt, xóa cookie hoặc dùng tab ẩn danh thì phải nhập lại. Người quản trị xem mã bằng cách bấm vào tên máy.</li>
+      <li><strong>Hỏi mã punch:</strong> đổi trình duyệt, xóa cookie hoặc dùng tab ẩn danh thì phải nhập lại. Người quản trị gửi lại link có sẵn mã bằng nút Chép link punch.</li>
       <li><strong>Không có máy này:</strong> sai tên hoặc số ở cuối địa chỉ. Hỏi người quản trị.</li>
       <li><strong>Không lấy được IPv4:</strong> tắt chặn quảng cáo hoặc iCloud Private Relay.</li>
       <li><strong>Đổi điện thoại:</strong> nhờ người quản trị mở lại mã QR để quét. Mất điện thoại thì bấm Cấp QR mới để khóa cũ hết hiệu lực.</li>

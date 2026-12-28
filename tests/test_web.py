@@ -694,6 +694,15 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post("/api/restore", big)[0], 400)
         self.assertEqual(self.post("/api/login", dict(big, username="a"))[0], 413)
 
+    def test_config_of_an_installed_machine(self):
+        self.login()
+        self.post("/enroll", {"code": self.link(), "public_key": NEW, "app": True})
+        status, data = self.post("/api/agent-conf", {"name": "pc"})
+        self.assertEqual((status, data["name"]), (200, "pc"))
+        for part in ("PrivateKey = (chỉ có trên máy đó)", "Address = 10.88.88.3/24", "PublicKey = " + SERVER_KEY, "Endpoint = 1.1.1.1:51888"):
+            self.assertIn(part, data["conf"])
+        self.assertEqual((self.post("/api/agent-conf", {"name": "laptop"})[0], self.post("/api/agent-conf", {"name": "x"})[0], self.post("/api/qr", {"name": "pc"})[0]), (409, 404, 409))
+
     def test_punch_code_changes(self):
         self.login()
         state = self.post("/api/status")[1]["clients"][0]

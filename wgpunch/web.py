@@ -367,6 +367,13 @@ class Web:
         conf = wireguard_conf(client, private, settings["internet"], settings["dns"])
         return {"name": name, "conf": conf, "qr": self.draw(conf), "link": "%s#%s" % (self.punch_link(client["address"]), self.peers.punch_code(name))}
 
+    def outline(self, name):
+        """The configuration of a machine with the installed program. Its private key is only there."""
+        if not self.peers.lookup(name).get("agent"):
+            raise Refused(409, "Máy này không cài chương trình, hãy tải file .conf đầy đủ")
+        settings = self.settings(name)
+        return {"name": name, "conf": wireguard_conf(self.peers.describe_now(name), "(chỉ có trên máy đó)", settings["internet"], settings["dns"])}
+
     def share(self, name, user):
         """A sign-in for somebody else that shows this one client and nothing more. The password is told once."""
         user, client = self.clean_username(user), self.peers.lookup(name)
@@ -502,6 +509,8 @@ class Web:
             return self.save_client(data.get("name"), data.get("internet"), data.get("dns"))
         if path == "/api/qr":
             return self.show(data.get("name"))
+        if path == "/api/agent-conf":
+            return self.outline(data.get("name"))
         if path == "/api/access":
             self.peers.access(data.get("name"), data.get("blocked"), data.get("until"), data.get("quota", 0), data.get("reset"))
             return {"ok": True}

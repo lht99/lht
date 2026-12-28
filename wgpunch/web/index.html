@@ -7,13 +7,18 @@
 <body>
 <nav aria-label="Menu">
   <strong>LHTunnel</strong>
-  <a href="/#clients">Client</a>
-  <a href="/#add">Thêm máy</a>
-  <a href="/#wol">Bật máy (WOL)</a>
-  <a href="/punch">Punch</a>
-  <a href="/ip">Xem IP</a>
-  <a href="/punch/-/guide">Hướng dẫn</a>
-  <a href="/#settings">Cài đặt</a>
+  <a class="i-home" href="/#home">Tổng quan</a>
+  <a class="i-client" href="/#clients">Client</a>
+  <a class="i-power" href="/#wol">Bật máy</a>
+  <a class="i-gear" href="/#settings">Cài đặt</a>
+  <details id="tools">
+    <summary class="i-tools">Tiện ích</summary>
+    <div>
+      <a id="punchNav" href="/punch">Punch</a>
+      <a href="/ip">Xem IP</a>
+      <a href="/punch/-/guide">Hướng dẫn</a>
+    </div>
+  </details>
 </nav>
 <main id="login" hidden>
   <h1>Đăng nhập</h1>
@@ -51,32 +56,46 @@
 </main>
 <main id="home" hidden>
   <p id="problem" class="error" role="alert"></p>
-  <div data-view="clients">
-    <header><h1>Client</h1><a class="button" href="#add">Thêm máy</a></header>
+  <div data-view="home">
+    <header><h1>Tổng quan</h1><a class="button" href="/#add">Thêm máy</a></header>
     <p id="server" class="muted"></p>
+    <div id="tiles"></div>
     <section>
-      <p class="muted">Bấm vào tên máy để xem mã QR, link punch và sửa cấu hình.</p>
-      <ul id="list"></ul>
+      <h2>Cần chú ý</h2>
+      <ul id="attention"></ul>
     </section>
+  </div>
+  <div data-view="clients" hidden>
+    <header><h1>Client</h1><a class="button" href="/#add">Thêm máy</a></header>
+    <div id="finder" hidden>
+      <label for="search" class="unseen">Tìm máy</label>
+      <input id="search" type="search" placeholder="Tìm theo tên hoặc IP" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <div id="filters" class="buttons tabs" role="group" aria-label="Lọc máy"></div>
+    </div>
+    <ul id="list"></ul>
   </div>
   <div data-view="add" hidden>
     <h1>Thêm máy</h1>
     <section>
-      <form id="add">
-        <fieldset>
-          <legend>Bạn muốn thêm gì?</legend>
-          <label class="choice"><input type="radio" name="kind" value="phone" checked><span><strong>Điện thoại</strong><br>Quét mã QR bằng ứng dụng WireGuard.</span></label>
-          <label class="choice"><input type="radio" name="kind" value="client"><span><strong>Máy tính, VPS, NAS</strong><br>Dùng VPN bằng file .conf hoặc lệnh cài tự động.</span></label>
-        </fieldset>
+      <p id="addStep" class="muted"></p>
+      <div id="addKind" class="options">
+        <button id="pickPhone" type="button" class="plain"><strong>Điện thoại</strong><span>Quét QR bằng ứng dụng WireGuard</span></button>
+        <button id="pickClient" type="button" class="plain"><strong>Máy tính, NAS, VPS</strong><span>File .conf hoặc lệnh cài, tự kết nối</span></button>
+      </div>
+      <form id="add" hidden>
         <p id="about" class="muted"></p>
-        <label for="name">Tên máy (tùy chọn)</label>
+        <label for="name">Tên máy</label>
         <input id="name" maxlength="40" pattern="[A-Za-z0-9_\-]+" placeholder="vd: tuan" title="Chữ không dấu, số, - và _" autocomplete="off">
         <p class="muted">Để trống thì lấy theo IP VPN, ví dụ lht_tunnel_3.</p>
-        <div id="limits"></div>
-        <button id="create">Tạo</button>
+        <details id="addOptions">
+          <summary>Tùy chọn: hạn dùng, dung lượng</summary>
+          <div id="limits"></div>
+        </details>
         <p class="error" role="alert"></p>
+        <div class="buttons"><button id="create">Tạo</button><button id="addBack" type="button" class="plain">Chọn loại khác</button></div>
       </form>
       <div id="result" aria-live="polite"></div>
+      <div id="addDone" class="buttons" hidden><button id="addMore" type="button">Thêm máy khác</button><a class="button plain" href="/#clients">Về danh sách</a></div>
     </section>
     <p class="muted">Muốn dựng thêm một máy chủ VPN khác? Xem <a href="/#gateway">Dựng gateway mới bằng Docker</a>.</p>
   </div>
@@ -98,6 +117,23 @@
         <div></div>
       </details>
     </section>
+  </div>
+  <div data-view="punch" hidden>
+    <h1>Punch</h1>
+    <section id="punchRun" hidden>
+      <h2 id="punchName"></h2>
+      <p id="punchState" class="status" role="status"></p>
+      <p id="punchNote"></p>
+      <div id="punchDone" class="buttons" hidden>
+        <button id="punchAgain" type="button">Punch lại</button>
+        <button id="punchBack" type="button" class="plain">Quay về Client</button>
+      </div>
+    </section>
+    <section id="punchChoose">
+      <h2>Punch cho máy nào?</h2>
+      <div id="punchMachines" class="buttons"></div>
+    </section>
+    <p class="muted">Chỉ đúng khi trang này mở trên chính máy cần kết nối, hoặc cùng Wi-Fi với nó. Máy ở nơi khác: vào Client, bấm tên máy → Kết nối, chép link punch gửi sang.</p>
   </div>
   <div data-view="wol" hidden>
     <h1>Bật máy từ xa (WOL)</h1>
@@ -231,5 +267,16 @@
     <section><button id="logout" class="plain">Đăng xuất</button></section>
   </div>
 </main>
+<dialog id="machine" aria-labelledby="machineName">
+  <header><h2 id="machineName"></h2><span id="machineState"></span><button id="machineClose" type="button" class="plain" aria-label="Đóng">✕</button></header>
+  <div id="machineTabs" role="tablist" aria-label="Chi tiết máy"></div>
+  <div id="machineBody" role="tabpanel" tabindex="-1"></div>
+</dialog>
+<dialog id="ask" aria-labelledby="askTitle" aria-describedby="askText">
+  <h2 id="askTitle"></h2>
+  <p id="askText"></p>
+  <div class="buttons"><button id="askNo" type="button" class="plain">Hủy</button><button id="askYes" type="button"></button></div>
+</dialog>
+<div id="toasts"></div>
 <script src="/punch/-/common.js"></script>
 <script src="/app.js"></script>

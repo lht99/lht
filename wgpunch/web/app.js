@@ -1,6 +1,8 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-let timer, otpOn = false, opened = null;  // opened: the client whose details are shown, {name, box}
+const VIEWS = ["home", "clients", "add", "punch", "wol", "gateway", "settings"], PARENT = { add: "clients", gateway: "clients" };
+let timer, otpOn = false, shownView = "";
+let opened = null;  // The machine in the dialog: {name, c, now, tab, update}
 
 async function call(path, data = {}) {
   let res, body;
@@ -14,20 +16,33 @@ async function call(path, data = {}) {
 }
 
 function view() {
-  const name = ["add", "wol", "gateway", "settings"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "clients";
+  const hash = location.hash.slice(1), name = VIEWS.includes(hash) ? hash : "home";
+  if (name !== "punch") stopPunch();
+  if (name !== shownView) { if (name === "add" || shownView === "add") startAdd(); if (opened) $("machine").close(); }
+  shownView = name;
+  $("punchNav").href = $("home").hidden ? "/punch" : "/#punch";  // Without signing in: the page for one machine.
   for (const e of document.querySelectorAll("[data-view]")) e.hidden = e.dataset.view !== name;
-  for (const a of document.querySelectorAll("nav a")) a.getAttribute("href") === "/#" + name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
-  if (name === "settings" && !$("home").hidden) loadSettings();
-  if (name === "gateway" && !$("home").hidden) loadGateway();
-  if (name === "wol" && !$("home").hidden) loadWol();
+  for (const a of document.querySelectorAll("nav a")) a.getAttribute("href") === "/#" + (PARENT[name] || name) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  $("tools").open = false;
+  if ($("home").hidden) return;
+  if (name === "settings") loadSettings();
+  if (name === "gateway") loadGateway();
+  if (name === "punch") drawPunch();
+  if (name === "wol") loadWol();
 }
 addEventListener("hashchange", view);
+document.addEventListener("click", (event) => { if (!event.target.closest("#tools")) $("tools").open = false; });
 
 function show(home) {
   $("home").hidden = !home; $("login").hidden = home;
   clearInterval(timer);
-  if (home) timer = setInterval(() => document.hidden || refresh(), 5000);
-  else { askOtp(); $("result").replaceChildren(); $("wolList").replaceChildren(); opened = waiting = null; $($("username").value ? "password" : "username").focus(); }
+  if (home) timer = setInterval(() => document.hidden || editing() || refresh(), 5000);
+  else {
+    for (const box of document.querySelectorAll("dialog[open]")) box.close();
+    stopPunch(); askOtp(); startAdd(); machines = [];
+    for (const id of ["wolList", "list", "attention", "tiles"]) $(id).replaceChildren();
+    $($("username").value ? "password" : "username").focus();
+  }
   view();
 }
 
@@ -36,8 +51,90 @@ async function askOtp() {
   try { $("loginOtp").hidden = !(await call("first")).otp; } catch { /* Shown by the next attempt. */ }
 }
 
+// --- Messages and questions
+
+function toast(text, bad = false) {
+  const item = el("div", text, "toast" + (bad ? " bad" : ""));
+  item.setAttribute("role", bad ? "alert" : "status");
+  placeToasts(); $("toasts").append(item);
+  while ($("toasts").children.length > 3) $("toasts").firstElementChild.remove();
+  setTimeout(() => item.remove(), bad ? 9000 : 5000);
+}
+// What lies outside of an open dialog is behind it.
+function placeToasts() { ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append($("toasts")); }
+
+// True when the user agrees. effect: what happens then, in plain words.
+function ask(title, effect, yes, danger = true) {
+  const box = $("ask"), before = document.activeElement;
+  $("askTitle").textContent = title; $("askText").textContent = effect; $("askYes").textContent = yes; $("askYes").className = danger ? "solid-danger" : "";
+  box.returnValue = "";
+  return new Promise((done) => {
+    box.onclose = () => { placeToasts(); before?.focus?.({ preventScroll: true }); done(box.returnValue === "yes"); };
+    box.showModal(); $("askNo").focus();
+  });
+}
+$("askYes").onclick = () => $("ask").close("yes");
+$("askNo").onclick = () => $("ask").close("");
+
+// Nothing is refreshed below the hands of the user: while a field has the focus or a form has unsaved input.
+document.addEventListener("input", (event) => { const form = event.target.closest("form"); if (form) form.dataset.dirty = "1"; });
+function editing() {
+  if ($("ask").open) return true;
+  const field = document.activeElement;
+  if (field?.matches("input:not([type=checkbox], [type=radio]), textarea, select") && field.closest("form")) return true;
+  return [...document.querySelectorAll("#home form[data-dirty], #machine form[data-dirty]")].some((f) => f.getClientRects().length);
+}
+
 function size(n) { const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + " " + u[i]; }
-function ago(s) { return s < 60 ? s + " giây trước" : s < 3600 ? Math.floor(s / 60) + " phút trước" : s < 86400 ? Math.floor(s / 3600) + " giờ trước" : Math.floor(s / 86400) + " ngày trước"; }
+function span(s) { return s < 60 ? s + " giây" : s < 3600 ? Math.floor(s / 60) + " phút" : s < 86400 ? Math.floor(s / 3600) + " giờ" : Math.floor(s / 86400) + " ngày"; }
+const ago = (s) => span(s) + " trước";
+const date = (s) => new Date(s * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+
+// --- What is known about the machines
+
+const DAY = 86400, SOON = 3 * DAY, NEARLY = 0.8;
+const online = (c, now) => c.active && !c.missing && c.handshake > 0 && now - c.handshake < 180;
+const expired = (c, now) => c.until > 0 && c.until <= now;
+
+function state(c, now) {
+  if (c.blocked) return ["Tạm khóa", "off"];
+  if (c.spent) return ["Hết dung lượng", "bad"];
+  if (!c.active) return ["Hết hạn", "bad"];
+  if (c.missing) return ["Lỗi cấu hình", "bad"];
+  return online(c, now) ? ["Đang nối", "ok"] : [c.handshake ? "Mất kết nối" : "Chưa kết nối", "off"];
+}
+
+// Why somebody should look at it: [text, tab of the dialog where it is solved]. A machine that was blocked on purpose is fine.
+function issues(c, now) {
+  if (c.blocked) return [];
+  const found = [], silent = now - c.handshake;
+  if (c.spent) found.push(["Hết dung lượng, VPN đã ngắt", "limits"]);
+  else if (c.quota && c.used >= c.quota * NEARLY) found.push([`Đã dùng ${Math.floor(c.used / c.quota * 100)}% dung lượng`, "limits"]);
+  if (expired(c, now)) found.push(["Đã hết hạn, VPN đã ngắt", "limits"]);
+  else if (c.until && c.until - now < SOON) found.push([`Còn ${span(Math.floor(c.until - now))} là hết hạn`, "limits"]);
+  if (c.active && c.missing) found.push(["Không có trong WireGuard, hãy xóa rồi thêm lại", "more"]);
+  // An installed program should always be there; a phone comes and goes.
+  else if (c.active && c.handshake && silent > (c.agent ? DAY : 7 * DAY)) found.push([`Mất kết nối ${span(silent)}`, "connect"]);
+  return found;
+}
+
+function badge([text, cls]) { return el("span", text, "badge " + cls); }
+
+function volumeBar(c) {
+  const bar = el("progress"), part = c.used / c.quota;
+  bar.max = 1; bar.value = Math.min(1, part); bar.className = part >= NEARLY ? "near" : "";
+  bar.setAttribute("aria-label", `Đã dùng ${Math.floor(part * 100)}% dung lượng`);
+  return bar;
+}
+
+const usedText = (c) => size(c.used) + (c.quota ? ` / ${size(c.quota)}` : "");
+const goto = (hash) => () => { location.hash = hash; };
+
+function empty(text, label, work) {
+  const box = el("div", "", "empty"), button = el("button", label);
+  button.type = "button"; button.onclick = work; box.append(el("p", text), button);
+  return box;
+}
 
 async function refresh() {
   try {
@@ -47,34 +144,91 @@ async function refresh() {
     if (!$("user2").value) $("user2").value = s.username;
     $("server").textContent = `${s.interface} · ${s.endpoint}`;
     showWaiting(s.clients);
-    const items = s.clients.map((c) => {
-      const age = Math.max(0, s.now - c.handshake), on = c.handshake && age < 180, open = opened?.name === c.name;
-      const li = el("li"), title = el("button", c.name, "name"), state = el("p");
-      title.type = "button"; title.dataset.name = c.name; title.setAttribute("aria-expanded", open);
-      title.onclick = () => { opened = open ? null : { name: c.name, box: details(c) }; refresh(); };
-      state.append(el("span", c.blocked ? "Tạm khóa" : c.spent ? "Hết dung lượng" : !c.active ? "Hết hạn" : c.missing ? "Không có trong WireGuard" : on ? "Đang kết nối" : "Mất kết nối", on ? "on" : "muted"));
-      if (c.handshake) state.append(el("span", ` · bắt tay ${ago(age)}`, "muted"));
-      if (c.direct?.length) state.append(el("span", ` · nối thẳng với ${c.direct.join(", ")}`, "muted"));
-      if (c.until && c.active) state.append(el("span", ` · hạn ${new Date(c.until * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}`, "muted"));
-      li.append(title, state, el("p", [c.address, c.endpoint || "chưa có địa chỉ", `đã dùng ${size(c.used)}${c.quota ? ` / ${size(c.quota)}` : ""}`].filter(Boolean).join(" · "), "muted"));
-      if (open) li.append(opened.box);
-      return li;
-    });
-    const focus = document.activeElement, inside = focus?.closest("#list") ? focus : null;
-    $("list").replaceChildren(...(items.length ? items : [el("li", "Chưa có máy nào.", "muted")]));
-    if (inside) (inside.isConnected ? inside : [...document.querySelectorAll("#list .name")].find((b) => b.dataset.name === inside.dataset.name))?.focus({ preventScroll: true });
+    machines = s.clients; now = s.now;
+    drawPunch(); drawHome(); drawList(); updateMachine();
     return true;
   } catch (e) { $("problem").textContent = e.message; return false; }
 }
 
+// Drawn again at every refresh; the focus stays on the same item.
+function replace(box, items) {
+  const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  box.replaceChildren(...items);
+  if (key) [...box.querySelectorAll("[data-key]")].find((b) => b.dataset.key === key)?.focus({ preventScroll: true });
+}
 
+// --- Overview
+
+function drawHome() {
+  const wrong = machines.map((c) => [c, issues(c, now)]).filter(([, list]) => list.length), count = wrong.length + (otpOn ? 0 : 1);
+  const tile = (label, value, note, work, cls = "") => {
+    const button = el("button", "", "tile " + cls);
+    button.type = "button"; button.dataset.key = label; button.onclick = work;
+    button.append(el("span", label, "muted"), el("strong", value), el("span", note, "muted"));
+    return button;
+  };
+  replace($("tiles"), [
+    tile("Đang nối", `${machines.filter((c) => online(c, now)).length}/${machines.length}`, "máy", () => openList("on")),
+    tile("Đã dùng", size(machines.reduce((sum, c) => sum + c.used, 0)), "tổng mọi máy", () => openList("all")),
+    tile("Cần chú ý", String(count), count ? "mục bên dưới" : "mọi thứ ổn", () => $("attention").scrollIntoView({ block: "center" }), count ? "warn" : ""),
+    tile("Mã OTP", otpOn ? "Bật" : "Tắt", "khi đăng nhập", openOtp, otpOn ? "" : "warn"),
+  ]);
+  const row = (key, title, text, label, work) => {
+    const li = el("li", "", "row"), words = el("div"), button = el("button", label, "plain");
+    button.type = "button"; button.dataset.key = key; button.setAttribute("aria-label", `${label}: ${title}`); button.onclick = work;
+    words.append(el("strong", title), el("p", text, "muted")); li.append(words, button);
+    return li;
+  };
+  const items = wrong.map(([c, list]) => row("m-" + c.name, c.name, list.map((i) => i[0]).join(" · "), "Xử lý", () => openMachine(c.name, list[0][1])));
+  if (!otpOn) items.push(row("otp", "OTP đang tắt", "Bật lên thì lộ mật khẩu cũng chưa đủ để vào trang này.", "Bật OTP", openOtp));
+  if (!machines.length) items.unshift(empty("Chưa có máy nào dùng VPN.", "Thêm máy đầu tiên", goto("add")));
+  replace($("attention"), items.length ? items : [el("li", "Không có gì cần xử lý.", "muted")]);
+}
+
+function openOtp() {
+  location.hash = "settings";
+  setTimeout(() => $("otpBox").scrollIntoView({ block: "start" }), 50);
+}
+
+// --- List of machines
+
+let machines = [], now = 0, filter = "all";
+const FILTERS = { all: "Tất cả", on: "Đang nối", wrong: "Cần chú ý" };
+const passes = { all: () => true, on: (c) => online(c, now), wrong: (c) => issues(c, now).length > 0 };
+
+function openList(which) { filter = which; $("search").value = ""; location.hash = "clients"; drawList(); }
+
+function drawList() {
+  const words = $("search").value.trim().toLowerCase();
+  replace($("filters"), Object.entries(FILTERS).map(([key, text]) => {
+    const button = el("button", `${text} (${machines.filter(passes[key]).length})`, "plain");
+    button.type = "button"; button.dataset.key = key; button.setAttribute("aria-pressed", key === filter); button.onclick = () => { filter = key; drawList(); };
+    return button;
+  }));
+  $("finder").hidden = !machines.length;
+  if (!machines.length) return $("list").replaceChildren(empty("Chưa có máy nào.", "Thêm máy đầu tiên", goto("add")));
+  const rank = (c) => issues(c, now).length ? 0 : online(c, now) ? 1 : 2;
+  const found = machines.filter((c) => passes[filter](c) && `${c.name} ${c.address} ${c.endpoint}`.toLowerCase().includes(words))
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "vi", { numeric: true }));
+  replace($("list"), found.length ? found.map((c) => {
+    const li = el("li"), button = el("button", "", "machine"), top = el("span", "", "row"), list = issues(c, now);
+    button.type = "button"; button.dataset.key = c.name; button.onclick = () => openMachine(c.name);
+    top.append(el("strong", c.name), badge(state(c, now)));
+    button.append(top, el("span", [c.address.replace(/\/32/g, ""), c.handshake ? ago(Math.max(0, now - c.handshake)) : "", usedText(c)].filter(Boolean).join(" · "), "muted"));
+    if (c.quota) button.append(volumeBar(c));
+    if (list.length) button.append(el("span", list.map((i) => i[0]).join(" · "), "warning"));
+    li.append(button);
+    return li;
+  }) : [empty(filter === "wrong" && !words ? "Không có máy nào cần chú ý." : "Không có máy phù hợp.", "Xem tất cả máy", () => openList("all"))]);
+}
+$("search").oninput = drawList;
 
 function action(text, cls, work) {
   const button = el("button", text, cls);
   button.type = "button";
   button.onclick = async () => {
-    button.disabled = true; $("problem").textContent = "";
-    try { await work(); } catch (e) { $("problem").textContent = e.message; $("problem").scrollIntoView({ block: "nearest" }); }
+    button.disabled = true;
+    try { await work(); } catch (e) { toast(e.message, true); }
     button.disabled = false;
   };
   return button;
@@ -133,85 +287,226 @@ function shareForm(c) {
   return form;
 }
 
-// The same call as the page /punch/<name>, for the device that shows this page.
-async function punchHere(name, say) {
-  let ip, alive = 0;
-  for (let i = 0; i < 30; i++) {
-    if (i) await new Promise((done) => setTimeout(done, 3000));
-    let res = null, body = {};
-    try { res = await fetch("/punch/-/phone", { method: "POST", body: JSON.stringify({ name, ...(ip && { ip }) }) }); body = await res.json(); } catch { /* Said below. */ }
-    if (!res) throw new Error("Không nối được tới server. Tắt WireGuard nếu đang bật rồi thử lại.");
-    if (!res.ok) {
-      if (ip || !body.error?.includes("IPv6")) throw new Error(body.error || "Lỗi HTTP " + res.status);
-      // WireGuard needs the IPv4 address of a visitor who came over IPv6.
-      try { ip = (await (await fetch("https://api.ipify.org")).text()).trim(); } catch { throw new Error("Không lấy được IPv4 của thiết bị này. Tắt chặn quảng cáo rồi thử lại."); }
-      i--; continue;
-    }
-    alive = body.alive ? alive + 1 : 0;
-    if (body.connected || alive > 11) return say(`Đã kết nối (${body.ip}).`, "on");
-    say(`Đang punch tới ${body.ip}. Bật WireGuard trên máy đó được rồi.`, "on");
-  }
-  throw new Error("Chưa kết nối được. Bấm Punch ngay rồi bật WireGuard, hoặc đổi sang Wi-Fi.");
+// --- Punch: the same call as the page /punch/<name>, for the device that shows this page.
+
+let target = null, round = 0;  // target: the client to punch for; round: a new number ends the run before.
+const PUNCH_SECONDS = 90;
+
+function punchSay(title, note, cls = "") { $("punchState").textContent = title; $("punchState").className = "status " + cls; $("punchNote").textContent = note; }
+
+async function punchCall(c, ip) {
+  const res = await fetch("/punch/-/phone", { method: "POST", body: JSON.stringify({ name: c.name, code: c.code, ...(ip && { ip }) }), signal: AbortSignal.timeout(10000) });
+  return { ok: res.ok, status: res.status, ...(await res.json()) };
 }
 
-function punchBox(c) {
-  const box = el("div"), url = `${c.punch}#${c.code}`, link = el("a", url), row = el("div", "", "buttons"), state = el("p"), go = el("button", "Punch ngay"), copy = el("button", "Chép link", "plain");
-  const say = (text, cls) => { state.textContent = text; state.className = cls; };
-  link.href = `${new URL(c.punch).pathname}#${c.code}`; link.target = "_blank"; link.rel = "noopener"; link.className = "link";
-  go.type = copy.type = "button"; state.setAttribute("role", "status");
-  go.onclick = async () => {
-    go.disabled = true; say("Đang punch…", "muted");
-    try { await punchHere(c.name, say); } catch (e) { say(e.message, "error"); }
-    go.disabled = false;
+async function punch(c) {
+  const mine = ++round, over = () => mine !== round;
+  let ip, alive = 0, until = 0, count;
+  target = c; drawPunch(); $("punchDone").hidden = true;
+  punchSay("Đang thực hiện punch…", "Nếu WireGuard đang bật thì tắt nó trước.");
+  try {
+    for (;;) {
+      let r = null;
+      try { r = await punchCall(c, ip); } catch { if (!until) throw new Error("Không nối được tới server. Tắt WireGuard nếu đang bật rồi thử lại."); }  // Later on the network changes under it: WireGuard is being switched on.
+      if (over()) return;
+      if (r && !r.ok) {
+        if (ip || !r.error?.includes("IPv6")) throw new Error(r.error || "Lỗi HTTP " + r.status);
+        // WireGuard needs the IPv4 address of a visitor who came over IPv6.
+        try { ip = (await (await fetch("https://api.ipify.org")).text()).trim(); } catch { throw new Error("Không lấy được IPv4 của thiết bị này. Tắt chặn quảng cáo rồi thử lại."); }
+        if (over()) return;
+        continue;
+      }
+      if (r) {
+        alive = r.alive ? alive + 1 : 0;
+        if (r.connected || alive > 11) { punchSay("Đã kết nối", `${c.name} · ${r.ip}`, "on"); break; }  // Heard for longer than an old connection could last.
+        if (!until) {
+          until = Date.now() + PUNCH_SECONDS * 1000;
+          const tick = () => { if (!over()) punchSay("Bật WireGuard được rồi", `Còn ${Math.max(0, Math.ceil((until - Date.now()) / 1000))} giây. Mở ứng dụng WireGuard trên ${c.name} và bật tunnel.`, "on"); };
+          tick(); count = setInterval(tick, 1000);
+        }
+      }
+      if (Date.now() > until) throw new Error("Chưa kết nối được. Bấm Punch lại rồi bật WireGuard ngay, hoặc đổi sang Wi-Fi.");
+      await new Promise((done) => setTimeout(done, 3000));
+      if (over()) return;
+    }
+  } catch (e) {
+    if (over()) return;
+    punchSay("Punch thất bại", e.message, "error");
+  } finally { clearInterval(count); }
+  $("punchDone").hidden = false; $("punchAgain").focus({ preventScroll: true });
+}
+
+function stopPunch() { round++; target = null; }
+
+function drawPunch() {
+  $("punchRun").hidden = !target; $("punchChoose").hidden = Boolean(target);
+  $("punchName").textContent = target?.name || "";
+  const list = machines.filter((c) => c.punch), names = list.map((c) => c.name).join();
+  if (target || $("punchMachines").dataset.names === names && names) return;
+  $("punchMachines").dataset.names = names;
+  $("punchMachines").replaceChildren(...(list.length ? list.map((c) => { const b = el("button", c.name, "plain"); b.type = "button"; b.onclick = () => punch(machines.find((m) => m.name === c.name) || c); return b; }) : [empty("Chưa có máy nào cần punch.", "Thêm máy", goto("add"))]));
+}
+
+function openPunch(c) { $("machine").close(); location.hash = "punch"; punch(machines.find((m) => m.name === c.name) || c); }
+$("punchAgain").onclick = () => punch(target);
+$("punchBack").onclick = () => { location.hash = "clients"; };
+// Back from the WireGuard app after the time was over: maybe it is connected by now.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && target && !$("punchDone").hidden && $("punchState").classList.contains("error")) punch(target); });
+
+// --- The dialog of one machine
+
+const TABS = { info: "Tổng quan", connect: "Kết nối", limits: "Quyền & hạn", share: "Chia sẻ", more: "Nâng cao" };
+const BUILD = { info: infoTab, connect: connectTab, limits: accessForm, share: shareForm, more: moreTab };
+
+function openMachine(name, tab = "info") {
+  const c = machines.find((m) => m.name === name);
+  if (!c) return;
+  opened = { name, c, tab };
+  $("machineName").textContent = name;
+  drawTab(tab);
+  if (!$("machine").open) $("machine").showModal();
+  placeToasts();
+}
+
+function drawTab(tab) {
+  const c = opened.c, tabs = Object.keys(TABS).filter((t) => t !== "share" || c.qr);
+  opened.tab = tab; opened.update = null;
+  $("machineTabs").replaceChildren(...tabs.map((t) => {
+    const button = el("button", TABS[t], "plain");
+    button.type = "button"; button.id = "tab-" + t; button.setAttribute("role", "tab"); button.setAttribute("aria-selected", t === tab); button.setAttribute("aria-controls", "machineBody"); button.tabIndex = t === tab ? 0 : -1;
+    button.onclick = () => { drawTab(t); $("tab-" + t).focus(); };
+    return button;
+  }));
+  $("machineBody").setAttribute("aria-labelledby", "tab-" + tab);
+  $("machineBody").replaceChildren(BUILD[tab](c));  // Only this tab exists: no secret stays in a hidden one.
+  $("tab-" + tab).scrollIntoView({ block: "nearest", inline: "nearest" });
+  updateMachine();
+}
+$("machineTabs").onkeydown = (event) => {
+  const list = [...$("machineTabs").children], at = list.indexOf(document.activeElement), to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: list.length - 1 }[event.key];
+  if (to === undefined || at < 0) return;
+  event.preventDefault(); list[(to + list.length) % list.length].click();
+};
+
+function updateMachine() {
+  if (!opened) return;
+  const c = machines.find((m) => m.name === opened.name);
+  if (!c) return $("machine").close();
+  opened.c = c;
+  $("machineState").replaceChildren(badge(state(c, now)));
+  opened.update?.(c);
+}
+$("machineClose").onclick = () => $("machine").close();
+$("machine").onclose = () => {
+  const name = opened?.name;
+  opened = null; $("machineBody").replaceChildren(); placeToasts();
+  [...document.querySelectorAll("#list [data-key]")].find((b) => b.dataset.key === name)?.focus({ preventScroll: true });
+};
+$("machine").onclick = (event) => { if (event.target === $("machine") && !editing()) $("machine").close(); };  // Beside it.
+
+function infoTab() {
+  const box = el("div"), list = el("dl"), problems = el("div"), bar = el("div");
+  opened.update = (c) => {
+    const wrong = issues(c, now), rows = [
+      ["Kết nối gần nhất", c.handshake ? ago(Math.max(0, now - c.handshake)) : "Chưa lần nào"], ["IP trong VPN", c.address.replace(/\/32/g, "") || "—"], ["Địa chỉ hiện tại", c.endpoint || "Chưa có"],
+      ["Dung lượng", usedText(c) + (c.quota ? "" : ", không giới hạn")], ["Hạn dùng", c.until ? date(c.until) : "Không hạn"], ["Loại", c.agent ? "Cài chương trình, tự kết nối" : "Ứng dụng WireGuard, cần punch"]];
+    if (c.direct?.length) rows.push(["Nối thẳng với", c.direct.join(", ")]);
+    problems.replaceChildren(...wrong.map(([text, tab]) => {
+      const line = el("div", "", "row notice"), button = el("button", "Xử lý", "plain");
+      button.type = "button"; button.onclick = () => drawTab(tab); line.append(el("span", text), button);
+      return line;
+    }));
+    list.replaceChildren(...rows.flatMap(([a, b]) => [el("dt", a), el("dd", b)]));
+    bar.replaceChildren(...(c.quota ? [volumeBar(c)] : []));
   };
-  copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(url); copy.textContent = "Đã chép"; } catch { copy.textContent = "Hãy chép tay"; }
-    setTimeout(() => { copy.textContent = "Chép link"; }, 2000);
-  };
-  row.append(go, copy);
-  box.append(el("h3", "Punch"), link, row, state,
-    el("p", "Punch ngay gọi tới mạng của thiết bị bạn đang dùng, nên chỉ đúng khi máy cần nối là thiết bị này hoặc cùng mạng Wi-Fi. Máy ở nơi khác: gửi link để mở trên máy đó, lần sau chỉ cần mở " + new URL(c.punch).pathname + ".", "muted"));
+  box.append(problems, list, bar);
   return box;
 }
 
-function details(c) {
-  const box = el("div", "", "details"), buttons = el("div", "", "buttons"), code = el("div");
-  const showCode = () => call("qr", { name: c.name }).then((r) => code.replaceChildren(wireguard(r)), (e) => code.replaceChildren(el("p", e.message, "error")));
-  if (c.punch) {
-    box.append(punchBox(c), el("h3", "Mã QR WireGuard"), code);
-    if (c.qr) showCode(); else code.append(el("p", "Máy này tạo từ bản cũ nên chưa có QR lưu sẵn. Bấm Cấp QR mới một lần; máy phải quét lại.", "muted"));
+function bigButton(title, note, work) {
+  const button = el("button", "", "plain");
+  button.type = "button"; button.append(el("strong", title), el("span", note)); button.onclick = work;
+  return button;
+}
+
+function connection(c) {
+  const age = Math.max(0, now - c.handshake);
+  return online(c, now) ? [`Tự kết nối: đang hoạt động, bắt tay ${ago(age)}.`, "on"] :
+    !c.active ? ["Tự kết nối: đang bị khóa, hết hạn hoặc hết dung lượng.", "error"] :
+    [`Tự kết nối: đang mất kết nối${c.handshake ? `, lần cuối ${ago(age)}` : ""}. Máy tự nối lại khi bật và có mạng.`, "muted"];
+}
+
+function connectTab(c) {
+  const box = el("div"), options = el("div", "", "options"), out = el("div"), note = el("p", "", "error");
+  note.setAttribute("role", "alert");
+  const attempt = (work) => async () => { note.textContent = ""; try { await work(); } catch (e) { note.textContent = e.message; } };
+  if (c.agent) {
+    const line = el("p");
+    line.setAttribute("role", "status");
+    opened.update = (fresh) => { const [text, cls] = connection(fresh); if (line.textContent !== text) line.textContent = text; line.className = cls; };
+    options.append(bigButton("Tải config", "File .conf, không có khóa", attempt(async () => saveConf(await call("agent-conf", { name: c.name })))));
+    box.append(line, el("p", "Máy này tự punch bằng chương trình đã cài, không cần QR hay link punch.", "muted"), options, note,
+      el("p", "Khóa riêng chỉ nằm trên máy đó, nên file này để xem hoặc đối chiếu, không dùng để kết nối máy khác.", "muted"));
+    return box;
   }
-  if (c.punch) {
-    buttons.append(action("Đổi mã punch", "plain", async () => {
-      if (!confirm(`Đổi mã punch của ${c.name}? Các trình duyệt đã nhớ mã cũ phải nhập mã mới. VPN đang nối không bị ngắt.`)) return;
-      c.code = (await call("new-code", { name: c.name })).code; opened = { name: c.name, box: details(c) }; await refresh();
-    }), action("Cấp QR mới", "plain", async () => {
-      if (!confirm(`Cấp mã QR WireGuard mới cho ${c.name}? Khóa cũ hết hiệu lực: máy đang dùng sẽ mất VPN và phải quét lại.`)) return;
-      const r = await call("new-qr", { name: c.name });
-      c.qr = true; c.code = r.link.split("#")[1]; opened = { name: c.name, box: details(c) }; await refresh();
-    }));
-  } else if (c.agent) box.append(el("p", "Máy này tự punch bằng chương trình đã cài, không cần link.", "muted"));
-  if (c.punch || c.app) {
-    const form = el("form"), check = el("input"), label = el("label", "", "check"), dns = el("input"), dnsLabel = el("label", "DNS"), save = el("button", "Lưu"), note = el("p", "", "note");
-    check.type = "checkbox"; check.checked = c.internet; label.append(check, " Ra Internet qua gateway (0.0.0.0/0)");
-    dns.value = c.dns; dns.id = "dns-" + c.name; dnsLabel.htmlFor = dns.id; dns.autocomplete = "off"; note.setAttribute("role", "status");
-    form.append(el("h3", "Cấu hình"), label, dnsLabel, dns, save, note);
-    form.onsubmit = (event) => submit(event, async () => {
-      const r = await call("client", { name: c.name, internet: check.checked, dns: dns.value });
-      dns.value = r.dns;
-      if (c.qr) showCode();
-      return c.app ? "Đã lưu. Máy tự nhận trong một phút." : c.qr ? "Đã lưu, mã QR ở trên đã đổi theo. Máy phải quét lại." : "Đã lưu. Bấm Cấp QR mới rồi quét lại, hoặc tự sửa trong ứng dụng WireGuard.";
-    });
-    box.append(form);
-  }
-  box.append(accessForm(c));
-  if (c.qr) box.append(shareForm(c));
-  if (!c.agent) box.append(automatic(c.name, c.qr));
-  buttons.append(action("Xóa", "danger", async () => {
-    if (!confirm(`Xóa ${c.name}? Máy này sẽ mất VPN ngay và phải cài lại nếu muốn dùng tiếp.`)) return;
-    await call("remove", { name: c.name }); opened = null; await refresh();
+  const lost = "Máy này tạo từ bản cũ nên chưa có QR. Mở tab Nâng cao, bấm Cấp QR mới một lần rồi quét lại.";
+  const showQr = async () => { const r = await call("qr", { name: c.name }); if (box.isConnected) out.replaceChildren(wireguard(r, false)); };
+  const mark = () => qr.setAttribute("aria-expanded", out.hasChildNodes());
+  const qr = bigButton("QR", "Bấm để hiện hoặc ẩn", attempt(async () => {
+    if (!c.qr) throw new Error(lost);
+    if (out.hasChildNodes()) out.replaceChildren(); else await showQr();
+    mark();
   }));
-  box.append(buttons);
+  options.append(qr, bigButton("Tải .conf", "Cho máy tính hoặc nhập file", attempt(async () => { if (!c.qr) throw new Error(lost); saveConf(await call("qr", { name: c.name })); })));
+  box.append(options, note);
+  if (c.punch) {
+    const copy = el("button", "Chép link punch", "plain"), row = el("div", "", "buttons");
+    options.append(bigButton("Link punch", "Punch ngay trên thiết bị này", () => openPunch(c)));
+    copy.type = "button";
+    copy.onclick = async () => {
+      const link = `${opened.c.punch}#${opened.c.code}`;
+      try { await navigator.clipboard.writeText(link); toast("Đã chép link punch."); } catch { note.textContent = `Hãy chép tay: ${link}`; }
+    };
+    row.append(copy);
+    box.append(row, el("p", "Punch chỉ đúng khi mở trên chính máy cần kết nối, hoặc cùng Wi-Fi với nó. Máy ở nơi khác: chép link gửi sang.", "muted"));
+  }
+  box.append(out); mark();
+  if (c.qr) attempt(async () => { await showQr(); mark(); })(); else note.textContent = lost;
+  return box;
+}
+
+function configForm(c) {
+  const form = el("form"), check = el("input"), label = el("label", "", "check"), dns = el("input"), dnsLabel = el("label", "DNS"), said = el("p", "", "note");
+  check.type = "checkbox"; check.checked = c.internet; label.append(check, " Ra Internet qua gateway (0.0.0.0/0)");
+  dns.value = c.dns; dns.id = "dns-" + c.name; dnsLabel.htmlFor = dns.id; dns.autocomplete = "off"; said.setAttribute("role", "status");
+  form.append(el("h3", "Cấu hình"), label, dnsLabel, dns, el("button", "Lưu"), said);
+  form.onsubmit = (event) => submit(event, async () => {
+    dns.value = (await call("client", { name: c.name, internet: check.checked, dns: dns.value })).dns;
+    return c.app ? "Đã lưu. Máy tự nhận trong một phút." : c.qr ? "Đã lưu, QR và file .conf đã đổi theo. Máy phải quét hoặc nhập lại." : "Đã lưu. Bấm Cấp QR mới rồi quét lại, hoặc tự sửa trong ứng dụng WireGuard.";
+  });
+  return form;
+}
+
+function moreTab(c) {
+  const box = el("div");
+  const part = (title, text, button) => { const row = el("div", "", "row part"), words = el("div"); words.append(el("strong", title), el("p", text, "muted")); row.append(words, button); return row; };
+  if (c.punch || c.app) box.append(configForm(c));
+  if (!c.agent) box.append(automatic(c.name, c.qr));
+  box.append(el("h3", "Khóa và xóa"));
+  if (c.punch) box.append(part("Đổi mã punch", "Dùng khi link punch bị lộ.", action("Đổi mã", "plain", async () => {
+    if (!await ask(`Đổi mã punch của ${c.name}?`, "Link cũ và trình duyệt đã nhớ mã cũ không punch được nữa, phải dùng link mới. VPN đang nối không bị ngắt.", "Đổi mã", false)) return;
+    await call("new-code", { name: c.name }); await refresh(); toast("Đã đổi mã punch. Hãy gửi link mới.");
+  })));
+  if (!c.agent) box.append(part("Cấp QR mới", "Dùng khi mất thiết bị hoặc lộ khóa.", action("Cấp QR", "plain", async () => {
+    if (!await ask(`Cấp QR mới cho ${c.name}?`, "Khóa cũ hết hiệu lực ngay: máy đang dùng mất VPN và phải quét lại QR. Lệnh cài chưa dùng cũng bị hủy.", "Cấp QR mới")) return;
+    await call("new-qr", { name: c.name }); await refresh();
+    if (opened?.name === c.name) drawTab("connect");
+    toast("Đã cấp QR mới. Quét lại trên máy đó.");
+  })));
+  box.append(part("Xóa máy", "Không hoàn tác được.", action("Xóa", "danger", async () => {
+    if (!await ask(`Xóa ${c.name}?`, "Máy mất VPN ngay và khóa của nó bị xóa hẳn. Muốn dùng lại phải thêm mới và cài lại từ đầu.", "Xóa máy")) return;
+    await call("remove", { name: c.name }); if (opened) $("machine").close(); await refresh(); toast(`Đã xóa ${c.name}.`);
+  })));
   return box;
 }
 
@@ -347,7 +642,7 @@ const install = async (name, phone) => installer(await call("link", { name, mode
 async function clientResult(r) {
   waiting = null;
   $("result").replaceChildren(el("h3", `Đã tạo ${r.name}`), wireguard(r), el("h3", "Cài trên máy đó"), await install(r.name, r),
-    el("p", "Xem lại lúc nào cũng được: trang Client, bấm vào tên máy.", "muted"));
+    el("p", "Xem lại lúc nào cũng được: trang Client, bấm vào tên máy → Kết nối.", "muted"));
 }
 
 // Another gateway is a server of its own: nothing here is registered on this one.
@@ -401,13 +696,13 @@ function drawWol(machines) {
         r.clients.length ? `Mạng của ${r.clients.join(", ")}: gửi trong 20 giây.` : "", "Máy cần khoảng một phút để khởi động."].filter(Boolean).join(" ");
     });
     off.onclick = run(off, async () => {
-      if (confirm(`Xóa ${m.name} khỏi danh sách?`)) drawWol((await call("wol-remove", { mac: m.mac })).machines);
+      if (await ask(`Xóa ${m.name} khỏi danh sách?`, "Trang này không bật được máy đó nữa cho tới khi bạn nhập lại địa chỉ MAC. Máy không bị ảnh hưởng.", "Xóa")) { drawWol((await call("wol-remove", { mac: m.mac })).machines); toast(`Đã xóa ${m.name}.`); }
       return "";
     });
     name.append(el("strong", m.name), el("p", m.mac, "muted"));
     buttons.append(on, off); row.append(name, buttons); li.append(row, note);
     return li;
-  }) : [el("li", "Chưa có máy nào. Thêm máy ở bên dưới.", "muted")]));
+  }) : [empty("Chưa có máy nào để bật.", "Thêm máy cần bật", () => $("wolName").focus())]));
 }
 
 async function loadWol() {
@@ -418,14 +713,15 @@ $("wolForm").onsubmit = (event) => submit(event, async () => {
   const name = $("wolName").value.trim();
   drawWol((await call("wol-save", { name, mac: $("wolMac").value })).machines);
   event.target.reset();
-  return `Đã lưu ${name}.`;
+  toast(`Đã lưu ${name}.`);
+  return "";
 });
 
 function phoneResult(r) {
   waiting = null;
   $("result").replaceChildren(el("h3", `Mã QR WireGuard của ${r.name}`), wireguard(r),
     copyable("Link punch", "Mở một lần trên điện thoại để trình duyệt nhớ mã, rồi lưu vào màn hình chính. Mở trang này trước mỗi lần bật WireGuard.", r.link),
-    el("p", "Xem lại lúc nào cũng được: trang Client, bấm vào tên máy.", "muted"));
+    el("p", "Xem lại lúc nào cũng được: trang Client, bấm vào tên máy → Kết nối.", "muted"));
 }
 
 async function loadSettings() {
@@ -489,7 +785,7 @@ $("backup").onsubmit = (event) => submit(event, async () => {
   const file = $("file").files[0];
   if (!file) throw new Error("Hãy chọn file sao lưu.");
   const data = await unseal(phrase, await file.text()), count = Object.keys(data.clients || {}).length;
-  if (!confirm(`Khôi phục ${count} máy? Toàn bộ máy đang có trên gateway này sẽ bị thay thế, và VPN ngắt trong giây lát.`)) return "";
+  if (!await ask(`Khôi phục ${count} máy?`, `Toàn bộ ${machines.length} máy đang có trên gateway này bị thay bằng máy trong file; máy không có trong file mất VPN. Gateway khởi động lại, VPN ngắt trong giây lát.`, "Khôi phục")) return "";
   await call("restore", { ...login, data });
   event.target.reset(); event.target.onchange(); $("phrase").oninput();
   clearInterval(timer);
@@ -526,7 +822,7 @@ async function submit(event, work) {
   event.preventDefault();
   const note = event.target.querySelector(".note"), button = event.target.querySelector("button");
   note.textContent = ""; button.disabled = true;
-  try { note.textContent = await work(); note.className = "note on"; } catch (e) { note.textContent = e.message; note.className = "note error"; }
+  try { note.textContent = await work(); note.className = "note on"; delete event.target.dataset.dirty; } catch (e) { note.textContent = e.message; note.className = "note error"; }
   button.disabled = false;
 }
 
@@ -558,32 +854,39 @@ $("logout").onclick = async () => { try { await call("logout"); } catch { /* The
 const newLimits = limitFields("new", 0, 0);
 $("limits").append(newLimits.box);
 
-const ABOUT = {
-  phone: "",
-  client: "Cấp cho một máy quyền dùng VPN của gateway này. Tạo xong có ngay QR, file .conf và cách dùng trên Windows; Docker, NAS và Linux.",
-};
-const CREATE = { phone: "Tạo mã QR", client: "Tạo client" };
+// Adding a machine: first the kind, then its name; the limits are folded away.
+const KINDS = { phone: ["Điện thoại", "Tạo mã QR", "Tạo xong có ngay QR để quét bằng ứng dụng WireGuard."],
+  client: ["Máy tính, NAS, VPS", "Tạo máy", "Tạo xong có ngay QR, file .conf và lệnh cài cho Windows, Docker, NAS và Linux."] };
+let kind = "";
 
-function kindChanged() {
-  const kind = $("add").elements.kind.value;
-  $("about").textContent = ABOUT[kind]; $("create").textContent = CREATE[kind];
+function startAdd(chosen = "") {
+  kind = chosen; waiting = null;
+  $("result").replaceChildren(); $("addDone").hidden = true;
+  $("addKind").hidden = Boolean(kind); $("add").hidden = !kind;
+  $("addStep").hidden = false; $("addStep").textContent = kind ? `Bước 2/2: ${KINDS[kind][0]}` : "Bước 1/2: Bạn muốn thêm gì?";
+  $("add").reset(); newLimits.clear(); delete $("add").dataset.dirty; $("add").querySelector(".error").textContent = ""; $("addOptions").open = false;
+  if (!kind) return;
+  $("create").textContent = KINDS[kind][1]; $("about").textContent = KINDS[kind][2]; $("name").focus();
 }
-$("add").onchange = (event) => {
-  if (event.target.name !== "kind") return;
-  waiting = null; $("result").replaceChildren(); kindChanged();
-};
-kindChanged();
+$("pickPhone").onclick = () => startAdd("phone");
+$("pickClient").onclick = () => startAdd("client");
+$("addBack").onclick = $("addMore").onclick = () => startAdd();
+$("addOptions").addEventListener("invalid", () => { $("addOptions").open = true; }, true);  // A folded field cannot say what is wrong.
 
 $("add").onsubmit = async (event) => {
   event.preventDefault();
-  const form = event.target, error = form.querySelector(".error"), button = form.querySelector("button");
-  const name = $("name").value.trim(), kind = form.elements.kind.value;
-  error.textContent = ""; button.disabled = true;
+  const error = $("add").querySelector(".error"), chosen = kind;
+  error.textContent = ""; $("create").disabled = true;
   try {
-    await (kind === "phone" ? phoneResult : clientResult)(await call("phone", { name, ...newLimits.values() }));
-    $("name").value = ""; newLimits.clear(); $("result").scrollIntoView({ block: "start" }); await refresh();
-  } catch (e) { error.textContent = e.message; }
-  button.disabled = false;
+    const made = await call("phone", { name: $("name").value.trim(), ...newLimits.values() });
+    delete $("add").dataset.dirty; refresh();
+    if (kind !== chosen) toast(`Đã tạo ${made.name}.`);  // The user went elsewhere meanwhile.
+    else {
+      $("add").hidden = $("addStep").hidden = true; $("addDone").hidden = false; toast(`Đã tạo ${made.name}.`);
+      await (chosen === "phone" ? phoneResult : clientResult)(made);
+    }
+  } catch (e) { (kind === chosen && !$("add").hidden ? (error.textContent = e.message) : toast(e.message, true)); }
+  $("create").disabled = false;
 };
 
 $("first").querySelector("form").onsubmit = (event) => submit(event, async () => {

@@ -54,8 +54,14 @@ Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc th�
 
 ## Mới trong bản này
 
-- **Bật máy từ xa (WOL):** đăng nhập, mở **Bật máy (WOL)**, bấm **Bật**. Không cần bật VPN trước.
-- Lệnh được gửi vào toàn mạng LAN của gateway và của các client đang kết nối, nên gateway là VPS vẫn bật được máy ở nhà. Client cũng phải nâng cấp lên bản này.
-- Danh sách máy WOL nằm trong bản sao lưu.
+Trang quản trị được làm lại, dễ dùng hơn trên điện thoại:
+
+- **Tổng quan:** số máy đang nối, dung lượng, OTP, và mục **Cần chú ý** gom máy sắp hết hạn, gần hết dung lượng, mất kết nối lâu.
+- **Client:** tìm theo tên hoặc IP, lọc nhanh, máy cần xử lý nằm trên cùng. Bấm một máy để mở hộp thoại; QR chỉ hiện trong tab **Kết nối**.
+- **Punch ngay trong trang:** đếm ngược 90 giây và báo khi đã kết nối. Vẫn chép được link để gửi sang máy khác.
+- **Thêm máy 2 bước**, hạn dùng và dung lượng nằm trong Tùy chọn.
+- Trước khi xóa máy hoặc đổi khóa, trang nói rõ hậu quả. Trang không tự làm mới khi bạn đang sửa.
+
+Máy, khóa và link cũ không đổi. Client đã cài không cần cập nhật.
 
 Hướng dẫn đầy đủ: [README](https://github.com/lht99/lhtpunch#readme)
