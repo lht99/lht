@@ -9,6 +9,7 @@
   <strong>LHTunnel</strong>
   <a href="/#clients">Client</a>
   <a href="/#add">Thêm máy</a>
+  <a href="/#wol">Bật máy (WOL)</a>
   <a href="/punch">Punch</a>
   <a href="/ip">Xem IP</a>
   <a href="/punch/-/guide">Hướng dẫn</a>
@@ -95,6 +96,34 @@
         <button id="gatewayLink" type="button" class="plain">Lấy lệnh cho Windows</button>
         <p class="error" role="alert"></p>
         <div></div>
+      </details>
+    </section>
+  </div>
+  <div data-view="wol" hidden>
+    <h1>Bật máy từ xa (WOL)</h1>
+    <section>
+      <p class="muted">Bấm Bật: lệnh được gửi vào toàn mạng LAN của gateway và của mọi client cài chương trình LHTunnel đang kết nối.</p>
+      <ul id="wolList"></ul>
+    </section>
+    <section>
+      <h2>Thêm máy vào danh sách</h2>
+      <form id="wolForm">
+        <label for="wolName">Tên máy</label>
+        <input id="wolName" maxlength="40" placeholder="vd: PC phòng làm việc" autocomplete="off" required>
+        <label for="wolMac">Địa chỉ MAC của card mạng</label>
+        <input id="wolMac" maxlength="24" placeholder="vd: 00:11:32:AA:BB:CC" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <button>Thêm</button>
+        <p class="note" role="status"></p>
+      </form>
+      <details>
+        <summary>Lấy địa chỉ MAC và chuẩn bị máy cần bật</summary>
+        <ul class="dots">
+          <li><strong>Windows:</strong> chạy <strong>ipconfig /all</strong>, lấy dòng Physical Address của card mạng dây.</li>
+          <li><strong>NAS Synology:</strong> Control Panel → Info Center → Network. Bật WOL trong Hardware &amp; Power.</li>
+          <li>Bật <strong>Wake on LAN</strong> trong BIOS, và <strong>Wake on Magic Packet</strong> trong thuộc tính card mạng của Windows.</li>
+          <li>Máy nên cắm dây mạng. Wi-Fi thường không nhận lệnh khi máy đã tắt.</li>
+          <li>Đổi tên: nhập lại cùng MAC với tên mới.</li>
+        </ul>
       </details>
     </section>
   </div>

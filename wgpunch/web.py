@@ -522,6 +522,14 @@ class Web:
             return {"udp": self.peers.wg.listen_port(), "subnet": str(network.network_address), "mask": str(network.netmask)}
         if path == "/api/settings":
             return self.save_settings(data) if data else self.settings()
+        if path == "/api/wol":
+            return {"machines": self.app.wol.items()}
+        if path == "/api/wol-save":
+            return self.app.wol.save(data.get("name"), data.get("mac"))
+        if path == "/api/wol-remove":
+            return self.app.wol.remove(data.get("mac"))
+        if path == "/api/wol-wake":
+            return self.app.wol.wake(data.get("mac"))
         if path == "/api/remove":
             self.peers.remove(data.get("name"))
             return {"ok": True}

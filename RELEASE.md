@@ -54,11 +54,8 @@ Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc th�
 
 ## Mới trong bản này
 
-- Một compose dùng chung cho VPS, NAS và Linux; có thể chọn thư mục lưu dữ liệu riêng.
-- Nút **Punch ngay** và link punch ở đầu chi tiết client; trang Hướng dẫn có sẵn link của từng máy khi đã đăng nhập.
-- Lệnh cài client không hết hạn, dùng được tới khi cài xong; cài dở thì chạy lại được.
-- Để trống tên máy thì tự đặt theo IP VPN, ví dụ `lht_tunnel_3`.
-- Sao lưu và khôi phục không hỏi mật khẩu trang quản lý; mật khẩu của file là tùy chọn.
-- Giới hạn số lần gọi theo IP, và thêm bộ test tấn công, test cài thật trên Windows.
+- **Bật máy từ xa (WOL):** đăng nhập, mở **Bật máy (WOL)**, bấm **Bật**. Không cần bật VPN trước.
+- Lệnh được gửi vào toàn mạng LAN của gateway và của các client đang kết nối, nên gateway là VPS vẫn bật được máy ở nhà. Client cũng phải nâng cấp lên bản này.
+- Danh sách máy WOL nằm trong bản sao lưu.
 
 Hướng dẫn đầy đủ: [README](https://github.com/lht99/lhtpunch#readme)

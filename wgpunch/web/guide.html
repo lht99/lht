@@ -9,6 +9,7 @@
   <strong>LHTunnel</strong>
   <a href="/#clients">Client</a>
   <a href="/#add">Thêm máy</a>
+  <a href="/#wol">Bật máy (WOL)</a>
   <a href="/punch">Punch</a>
   <a href="/ip">Xem IP</a>
   <a href="/punch/-/guide" aria-current="page">Hướng dẫn</a>
@@ -80,6 +81,14 @@
     <h2>Các máy trong VPN thấy nhau</h2>
     <p>Mặc định bật: gọi nhau bằng IP VPN, ví dụ 10.88.88.3. Tắt trong <a href="/#settings">Cài đặt</a>.</p>
     <p>Hai máy cùng cài chương trình LHTunnel (Windows, Docker, Linux) tự nối thẳng với nhau, không vòng qua gateway. Mạng không cho phép thì vẫn đi qua gateway. Điện thoại và máy dùng file .conf luôn đi qua gateway.</p>
+  </section>
+  <section>
+    <h2>Bật máy từ xa (WOL)</h2>
+    <ol>
+      <li>Mở <a href="/#wol">Bật máy (WOL)</a>, thêm tên và địa chỉ MAC của máy cần bật. Chỉ làm một lần.</li>
+      <li>Bấm <strong>Bật</strong>. Không cần bật VPN trước.</li>
+    </ol>
+    <p>Lệnh được gửi vào mạng LAN của gateway. Client cài bằng Docker, Windows hoặc Linux đang kết nối cũng gửi vào mạng LAN của nó trong 20 giây, nên gateway là VPS vẫn bật được máy ở nhà. Client phải từ bản 1.6.0.</p>
   </section>
   <section>
     <h2>Nâng cấp bản Docker</h2>

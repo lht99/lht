@@ -6,7 +6,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 syst
 main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
 #login { max-width: 380px; padding-top: 10vh; }
 h1 { font-size: 1.4rem; margin: 0; } h2 { font-size: 1.05rem; margin: 0 0 12px; } p { margin: 4px 0; }
-header, .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.row .buttons { flex: none; margin: 0; } .row .danger { margin-right: 0; } header, .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 section, #login form { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-top: 16px; }
 label { display: block; font-weight: 600; }
 input:not([type=radio], [type=checkbox]) { width: 100%; padding: 10px; margin: 4px 0 12px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }

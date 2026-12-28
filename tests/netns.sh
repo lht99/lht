@@ -91,6 +91,21 @@ on cli curl -4s --cacert "$W/cert" $URL/ip | tee "$W/ip"; echo
 [ "$(get ip < "$W/ip")" = 1.1.1.1 ]
 grep -q "$URL" "$W/cli.log"
 
+step "Wake-on-LAN: into the network of the gateway and into that of the client"
+MAC=00:11:32:AA:BB:CC
+listen() {
+    on "$1" python3 -c 'import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(45); s.bind((sys.argv[1], 9)); open(sys.argv[2] + ".ready", "w").close()
+data, source = s.recvfrom(500); assert data == b"\xff" * 6 + bytes.fromhex("001132aabbcc") * 16, data; open(sys.argv[2], "w").write(source[0])' "$2" "$W/$3" &
+}
+listen natg 10.0.0.255 wol-gw; listen natc 192.168.1.255 wol-cli
+until_ok 10 test -e "$W/wol-gw.ready"; until_ok 10 test -e "$W/wol-cli.ready"
+ask /api/wol-save "{\"name\":\"PC\",\"mac\":\"$MAC\"}"; echo
+ask /api/wol-wake "{\"mac\":\"$MAC\"}" | tee "$W/wol"; echo
+[ "$(get networks < "$W/wol")" = "['10.0.0.255']" ] && [ "$(get clients < "$W/wol")" = "['ci']" ]
+until_ok 5 grep -qx 10.0.0.2 "$W/wol-gw"
+until_ok 40 grep -qx 192.168.1.2 "$W/wol-cli"
+
 step "Two clients behind their own NATs reach each other directly"
 ask /api/phone '{"name":"ci2"}' >/dev/null
 CODE2=$(ask /api/link '{"name":"ci2","mode":"client","existing":true}' | get compose | sed -n 's/^ *PUNCH_CODE: "\(.*\)"/\1/p')

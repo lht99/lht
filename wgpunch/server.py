@@ -21,6 +21,7 @@ from .rate import Rate
 from .server_common import Refused, token_hash
 from .web import PAGES, Web, asset
 from .wg import WgError, WireGuard
+from .wol import Wol
 
 log = logging.getLogger("server")
 
@@ -90,7 +91,7 @@ class PunchServer:
         self.peers = Peers(self, self.puncher.wg, store)
         self.web = Web(self, self.peers)
         self.restart = lambda: os._exit(3)  # Docker or the scheduled task starts the program again.
-        self.phones, self.pairs, self.rate = Phones(self), Pairs(self), Rate()
+        self.phones, self.pairs, self.rate, self.wol = Phones(self), Pairs(self), Rate(), Wol(self)
 
     def config(self):
         """Current configuration; an added client works without a restart."""
@@ -277,7 +278,9 @@ def make_handler(app):
                         ip = self.ip()
                     except Refused:
                         ip = ""
-                    return {"peers": app.pairs.ask(name, "" if app.phones.own(ip) else ip, data.get("lan"), data.get("live", []))}
+                    answer = {"peers": app.pairs.ask(name, "" if app.phones.own(ip) else ip, data.get("lan"), data.get("live", []))}
+                    wake = app.wol.take(name) if data.get("wol") is True else []  # Older programs do not say it.
+                    return dict(answer, wake=wake) if wake else answer
                 return app.punch(name, key, self.ip(), data.get("port"))
             self.answer(work)
 
@@ -324,7 +327,7 @@ def make_handler(app):
                 return {"clients": count}
             answer = app.web.api(path, data)
             if path != "/api/status" and data:
-                log.info("Trang quản trị (%s): %s %s", ip, path, data.get("name"))
+                log.info("Trang quản trị (%s): %s %s", ip, path, data.get("name") or data.get("mac"))
             return answer
 
     return Handler

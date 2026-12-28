@@ -14,11 +14,12 @@ async function call(path, data = {}) {
 }
 
 function view() {
-  const name = ["add", "gateway", "settings"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "clients";
+  const name = ["add", "wol", "gateway", "settings"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "clients";
   for (const e of document.querySelectorAll("[data-view]")) e.hidden = e.dataset.view !== name;
   for (const a of document.querySelectorAll("nav a")) a.getAttribute("href") === "/#" + name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   if (name === "settings" && !$("home").hidden) loadSettings();
   if (name === "gateway" && !$("home").hidden) loadGateway();
+  if (name === "wol" && !$("home").hidden) loadWol();
 }
 addEventListener("hashchange", view);
 
@@ -26,7 +27,7 @@ function show(home) {
   $("home").hidden = !home; $("login").hidden = home;
   clearInterval(timer);
   if (home) timer = setInterval(() => document.hidden || refresh(), 5000);
-  else { askOtp(); $("result").replaceChildren(); opened = waiting = null; $($("username").value ? "password" : "username").focus(); }
+  else { askOtp(); $("result").replaceChildren(); $("wolList").replaceChildren(); opened = waiting = null; $($("username").value ? "password" : "username").focus(); }
   view();
 }
 
@@ -383,6 +384,42 @@ $("gatewayLink").onclick = async () => {
     out.replaceChildren(list, windowsFile(r), el("p", `Lệnh dùng được trong ${r.minutes} phút.`, "muted"));
   } catch (e) { error.textContent = e.message; }
 };
+
+// Machines that are switched off. The packet has no answer, so only the sending can be shown.
+function drawWol(machines) {
+  $("wolList").replaceChildren(...(machines.length ? machines.map((m) => {
+    const li = el("li"), row = el("div", "", "row"), name = el("div"), buttons = el("div", "", "buttons"), note = el("p"), on = el("button", "Bật"), off = el("button", "Xóa", "danger");
+    on.type = off.type = "button"; on.setAttribute("aria-label", `Bật ${m.name}`); off.setAttribute("aria-label", `Xóa ${m.name}`); note.setAttribute("role", "status");
+    const run = (button, work) => async () => {
+      button.disabled = true; note.textContent = "";
+      try { note.textContent = await work(); note.className = "on"; } catch (e) { note.textContent = e.message; note.className = "error"; }
+      button.disabled = false;
+    };
+    on.onclick = run(on, async () => {
+      const r = await call("wol-wake", { mac: m.mac });
+      return [r.networks.length ? `Đã gửi vào mạng LAN của gateway (${r.networks.join(", ")}).` : "Gateway không ở trong mạng LAN.",
+        r.clients.length ? `Mạng của ${r.clients.join(", ")}: gửi trong 20 giây.` : "", "Máy cần khoảng một phút để khởi động."].filter(Boolean).join(" ");
+    });
+    off.onclick = run(off, async () => {
+      if (confirm(`Xóa ${m.name} khỏi danh sách?`)) drawWol((await call("wol-remove", { mac: m.mac })).machines);
+      return "";
+    });
+    name.append(el("strong", m.name), el("p", m.mac, "muted"));
+    buttons.append(on, off); row.append(name, buttons); li.append(row, note);
+    return li;
+  }) : [el("li", "Chưa có máy nào. Thêm máy ở bên dưới.", "muted")]));
+}
+
+async function loadWol() {
+  try { drawWol((await call("wol")).machines); } catch (e) { $("problem").textContent = e.message; }
+}
+
+$("wolForm").onsubmit = (event) => submit(event, async () => {
+  const name = $("wolName").value.trim();
+  drawWol((await call("wol-save", { name, mac: $("wolMac").value })).machines);
+  event.target.reset();
+  return `Đã lưu ${name}.`;
+});
 
 function phoneResult(r) {
   waiting = null;

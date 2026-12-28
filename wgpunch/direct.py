@@ -10,6 +10,7 @@ import re
 import threading
 import time
 
+from . import wol
 from .http import ApiError
 from .server_common import Refused
 from .wg import WgError
@@ -123,7 +124,8 @@ class Direct:
     def ask(self):
         config = self.agent.config
         live = [key[:8] for key, seen in self.known.items() if seen["hears"]]
-        answer = self.agent.api.request("POST", "/punch/-/peers", {"lan": self.agent.system.local() or "", "live": live})
+        answer = self.agent.api.request("POST", "/punch/-/peers", {"lan": self.agent.system.local() or "", "live": live, "wol": True})
+        wol.obey(answer, config["network"])
         self.wanted = {p["key"]: p for p in answer.get("peers", []) if self.valid(p, config)}
         # Once is no proof: its last word may be from just before the way opened.
         self.unheard = {key: 0 if p.get("heard", True) or key[:8] not in live else self.unheard.get(key, 0) + 1 for key, p in self.wanted.items()}

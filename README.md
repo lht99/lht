@@ -61,6 +61,11 @@ Trên trang quản trị, bấm **Thêm máy**:
 - **Windows:** file `.conf`, một lệnh PowerShell, hoặc gói `.zip` có `Install.cmd`.
 - **VPS, NAS, Linux:** một lệnh, hoặc compose đã điền sẵn để dán vào Portainer.
 
+## Bật máy từ xa (WOL)
+
+Trên trang quản trị, mở **Bật máy (WOL)**, thêm tên và địa chỉ MAC, rồi bấm **Bật**. Lệnh được gửi vào toàn mạng LAN của gateway và của
+mọi client cài chương trình LHTunnel đang kết nối. Gateway là VPS thì cần một client như vậy (từ bản 1.6.0) trong mạng của máy cần bật.
+
 ## Nâng cấp
 
 Portainer: mở stack → Update the stack, bật **Re-pull image**. Dòng lệnh:
