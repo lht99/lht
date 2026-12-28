@@ -1,7 +1,7 @@
 # LHTunnel
 
 **VPN WireGuard cho nhà bạn, chạy bằng một container Docker, không cần mở port trên router trong đa số trường hợp.**
-Điện thoại quét QR; Windows, VPS và NAS dán một lệnh. Cloudflare Tunnel chỉ giúp hai bên tìm thấy nhau, dữ liệu đi thẳng.
+Điện thoại quét QR; Windows, VPS và NAS dán một lệnh. Có bật máy từ xa (WOL). Cloudflare Tunnel chỉ giúp hai bên tìm thấy nhau, dữ liệu đi thẳng.
 
 ## Cài trong 5 phút
 

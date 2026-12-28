@@ -1,17 +1,29 @@
 # LHTunnel
 
-VPN WireGuard cho máy nằm sau NAT, chạy bằng một container Docker. Cloudflare Tunnel chỉ cho gateway biết IP public của client;
-dữ liệu VPN đi thẳng giữa hai máy.
+**VPN WireGuard tự dựng, chạy bằng một container Docker, trong đa số trường hợp không cần mở port trên router.**
 
-## Dựng gateway
+- **Điện thoại** quét mã QR. **Windows, VPS, NAS, Linux** dán một lệnh.
+- **Trang quản trị trên web:** thêm máy, đặt hạn dùng và dung lượng, khóa máy, chia sẻ, sao lưu.
+- **Bật máy từ xa (WOL)** cho máy trong mạng LAN.
+- **Đi thẳng:** Cloudflare Tunnel chỉ giúp hai bên biết địa chỉ của nhau, dữ liệu VPN không qua Cloudflare.
 
-Cần: Linux (VPS, NAS) có Docker, WireGuard trong kernel, và một Cloudflare Tunnel đang chạy trên máy đó.
+```mermaid
+flowchart LR
+  C["Điện thoại, máy tính"] -. "1. hỏi địa chỉ" .-> F["Cloudflare Tunnel"]
+  F -.-> G["Gateway: VPS hoặc NAS"]
+  C == "2. dữ liệu VPN đi thẳng" ==> G
+  G --> N["Internet, mạng LAN"]
+```
 
-1. **Dán compose.** Portainer: Stacks → Add stack → tên `lht` → Web editor. Sửa `DOMAIN` rồi bấm Deploy the stack.
+## Cài trong 5 phút
 
-   VPS, NAS và Linux dùng chung đoạn này; Docker tự tạo chỗ lưu dữ liệu `lht-state`.
-   Muốn lưu vào thư mục riêng: đổi `lht-state:/state` thành `/thu/muc/lht/state:/state` (ví dụ `/volume1/docker/lht/state:/state`) và bỏ khối `volumes:` ở cuối.
-   Tạo thư mục trước khi Deploy: `sudo mkdir -p /volume1/docker/lht/state`.
+**Cần có:**
+
+- VPS, NAS hoặc máy Linux có Docker và WireGuard trong kernel. Docker Desktop trên Windows và Mac không dùng được.
+- Một Cloudflare Tunnel đang chạy trên máy đó. cloudflared chạy trong Docker thì phải dùng `network_mode: host`.
+- Một tên miền cho trang quản trị, ví dụ `vpn.example.com`.
+
+**1. Dán vào Portainer** (Stacks → Add stack → tên `lht` → Web editor), đổi `vpn.example.com` thành tên miền của bạn rồi bấm Deploy:
 
 ```yaml
 services:
@@ -37,46 +49,72 @@ services:
       - lht-state:/state
     environment:
       WG_MODE: "gateway"
-      DOMAIN: "punch.example.com"
+      DOMAIN: "vpn.example.com"
 
 volumes:
   lht-state:
     name: lht-state
 ```
 
-   Không có Portainer: lưu thành `/opt/lht/compose.yml`, chạy `cd /opt/lht && sudo docker compose up -d`
-   (tạo thư mục trước bằng `sudo mkdir -p /opt/lht`).
+Không có Portainer: lưu đoạn trên thành `/opt/lht/compose.yml`, rồi chạy `cd /opt/lht && sudo docker compose up -d`.
 
-2. **Cloudflare Tunnel** của máy đó: thêm hostname đúng như `DOMAIN`, loại **HTTP**, địa chỉ `127.0.0.1:3344`.
-   cloudflared chạy trong Docker thì phải dùng `network_mode: host`.
-3. **Lấy mã cài đặt** 8 số trong Logs của container `lht`, hoặc: `sudo docker logs lht 2>&1 | grep 'Mã cài đặt' | tail -1`
-4. **Mở tên miền**, nhập mã, đặt tên đăng nhập và mật khẩu.
-5. VPS hoặc NAS có tường lửa: cho phép **UDP 51888** đi vào.
+**2. Trong Cloudflare Tunnel**, thêm hostname `vpn.example.com`, loại **HTTP**, địa chỉ `127.0.0.1:3344`.
+
+**3. Lấy mã cài đặt** 8 số trong Logs của container `lht`, hoặc chạy:
+
+```sh
+sudo docker logs lht 2>&1 | grep 'Mã cài đặt' | tail -1
+```
+
+**4. Mở `https://vpn.example.com`**, nhập mã, đặt tên đăng nhập và mật khẩu. Xong.
+
+VPS hoặc NAS có tường lửa thì cho phép **UDP 51888** đi vào.
 
 ## Thêm máy
 
 Trên trang quản trị, bấm **Thêm máy**:
 
-- **Điện thoại:** quét QR bằng ứng dụng WireGuard. Trước mỗi lần bật VPN, mở link punch của máy đó.
-- **Windows:** file `.conf`, một lệnh PowerShell, hoặc gói `.zip` có `Install.cmd`.
-- **VPS, NAS, Linux:** một lệnh, hoặc compose đã điền sẵn để dán vào Portainer.
+| Máy | Cách cài | Mỗi lần kết nối |
+|---|---|---|
+| Điện thoại | Quét QR bằng ứng dụng WireGuard | Mở link punch, rồi bật WireGuard |
+| Windows | Một lệnh PowerShell, hoặc gói `.zip` có `Install.cmd` | Tự kết nối |
+| VPS, NAS, Linux | Một lệnh, hoặc compose điền sẵn cho Portainer | Tự kết nối |
+| Máy khác | File `.conf` với ứng dụng WireGuard | Mở link punch, rồi bật WireGuard |
+
+Khi cài trên VPS, mọi kết nối của máy sẽ đi qua gateway và SSH bằng IP public sẽ mất. Chỉ cài khi còn cách vào khác.
 
 ## Bật máy từ xa (WOL)
 
-Trên trang quản trị, mở **Bật máy (WOL)**, thêm tên và địa chỉ MAC, rồi bấm **Bật**. Lệnh được gửi vào toàn mạng LAN của gateway và của
-mọi client cài chương trình LHTunnel đang kết nối. Gateway là VPS thì cần một client như vậy (từ bản 1.6.0) trong mạng của máy cần bật.
+Mở **Bật máy (WOL)**, thêm tên và địa chỉ MAC của máy, rồi bấm **Bật**. Không cần bật VPN trước.
+
+Lệnh được gửi vào mạng LAN của gateway và của mọi client đang kết nối cài bằng lệnh, gói `.zip` hoặc Docker. Gateway là VPS thì cần một client như vậy
+(từ bản 1.6.0) trong mạng của máy cần bật.
 
 ## Nâng cấp
 
-Portainer: mở stack → Update the stack, bật **Re-pull image**. Dòng lệnh:
+Portainer: mở stack → **Update the stack**, bật **Re-pull image**. Dòng lệnh:
 
-    cd /opt/lht && sudo docker compose pull && sudo docker compose up -d
+```sh
+cd /opt/lht && sudo docker compose pull && sudo docker compose up -d
+```
 
-Máy, khóa và cấu hình được giữ nguyên.
+Máy, khóa và cấu hình được giữ nguyên. **Bản cài trước 1.5.1:** giữ nguyên dòng `volumes` đang có trong stack, đổi là container không thấy dữ liệu cũ.
 
-**Bản cài trước 1.5.1:** giữ nguyên dòng `volumes` đang có trong stack (ví dụ `/opt/lht/state:/state`). Đổi sang `lht-state` thì container không thấy dữ liệu cũ.
+## Không kết nối được?
+
+- **Điện thoại báo chưa kết nối:** tắt WireGuard, mở link punch, chờ báo được rồi mới bật lại. Mạng 4G hay đổi port, hãy thử Wi-Fi.
+- **Vẫn không được:** mở UDP 51888 trên router, trỏ về gateway.
+- **Quên mật khẩu:** thêm `RESET_PASSWORD: "1"` vào `environment`, deploy lại rồi lấy mã mới trong Logs.
+
+## Bảo mật
+
+- Trang quản trị chỉ nghe ở `127.0.0.1`, bên ngoài phải đi qua Cloudflare Tunnel.
+- Nên bật mã OTP, và khóa trang quản trị bằng [Cloudflare Access](HUONG-DAN-DOCKER.md#khóa-trang-quản-trị-bằng-cloudflare-access).
+- Khóa VPN nằm trong volume `lht-state`. Đừng gửi volume hay file sao lưu cho người khác.
 
 ## Xem thêm
 
-- [HUONG-DAN-DOCKER.md](HUONG-DAN-DOCKER.md): quên mật khẩu, tường lửa Synology, Cloudflare Access, đổi VPS, các biến, xử lý lỗi.
-- Giấy phép [MIT](LICENSE).
+[HUONG-DAN-DOCKER.md](HUONG-DAN-DOCKER.md): [NAS Synology](HUONG-DAN-DOCKER.md#nas-synology) · [thư mục lưu dữ liệu riêng](HUONG-DAN-DOCKER.md#chỗ-lưu-dữ-liệu) ·
+[sao lưu, đổi VPS](HUONG-DAN-DOCKER.md#sao-lưu-đổi-vps) · [các biến](HUONG-DAN-DOCKER.md#các-biến) · [gỡ gateway](HUONG-DAN-DOCKER.md#gỡ-gateway)
+
+Image: [Docker Hub](https://hub.docker.com/r/lht99/lhtpunch) · [các bản phát hành](https://github.com/lht99/lhtpunch/releases) · giấy phép [MIT](LICENSE)
