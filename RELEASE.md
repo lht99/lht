@@ -54,11 +54,15 @@ Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc th�
 
 ## Mới trong bản này
 
-**Sửa lỗi bật máy từ xa (WOL):** mạng LAN dùng dải IP lạ như `11.11.11.x` trước đây bị bỏ qua. Giờ lệnh được gửi đúng vào LAN của NAS.
+Bật máy từ xa (WOL) dễ dùng hơn:
 
-- Trang **Bật máy** hiện sẵn mạng LAN mà gateway sẽ gửi vào.
-- Thêm ô **Nơi gửi lệnh**: nhập IP WAN hoặc mạng khác nếu cần gửi thêm.
+- **Báo máy đã bật:** gateway ping máy trong 5 phút, tự gửi lại tối đa 4 lần và dừng ngay khi máy phản hồi.
+- **Nơi gửi gắn với từng máy:** IP tự nhận, IP WAN hoặc tên miền DDNS nằm chung một chỗ. Bấm **Bật** một lần là gửi tới tất cả.
+- **Nút Sửa** cho từng máy: tên, MAC, nơi gửi, IP để ping.
+- **Lịch sử gửi lệnh:** đã gửi tới đâu, mấy lần, kết quả thế nào.
+- **Tắt được lời nhắc bật OTP** ở Tổng quan nếu bạn không dùng.
+- Không còn gửi vào mạng ảo của Docker trên Synology.
 
-Máy, khóa và link cũ không đổi. Client chỉ cần cập nhật nếu nằm trong mạng LAN có dải IP lạ như trên.
+Máy, khóa và link cũ không đổi. Client đã cài không cần cập nhật.
 
 Hướng dẫn đầy đủ: [README](https://github.com/lht99/lhtpunch#readme)

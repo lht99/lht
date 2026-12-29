@@ -91,10 +91,11 @@
   <section>
     <h2>Bật máy từ xa (WOL)</h2>
     <ol>
-      <li>Mở <a href="/#wol">Bật máy</a>, thêm tên và địa chỉ MAC của máy cần bật. Chỉ làm một lần.</li>
+      <li>Mở <a href="/#wol">Bật máy</a>, thêm tên và địa chỉ MAC của máy cần bật. Chỉ làm một lần, sửa lại bằng nút Sửa.</li>
       <li>Bấm <strong>Bật</strong>. Không cần bật VPN trước.</li>
+      <li>Trang báo <strong>Đã bật</strong> khi máy phản hồi. Chưa phản hồi thì gateway tự gửi lại vài lần trong 5 phút.</li>
     </ol>
-    <p>Lệnh được gửi vào mạng LAN của gateway. Client cài bằng Docker, Windows hoặc Linux đang kết nối cũng gửi vào mạng LAN của nó trong 20 giây, nên gateway là VPS vẫn bật được máy ở nhà. Client phải từ bản 1.6.0.</p>
+    <p>Lệnh được gửi vào mạng LAN của gateway. Client cài bằng Docker, Windows hoặc Linux đang kết nối cũng gửi vào mạng LAN của nó trong 20 giây, nên gateway là VPS vẫn bật được máy ở nhà. Client phải từ bản 1.6.0. Muốn gửi tới IP WAN hoặc tên miền DDNS thì nhập cho từng máy.</p>
   </section>
   <section>
     <h2>Nâng cấp bản Docker</h2>

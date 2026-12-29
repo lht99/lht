@@ -53,7 +53,7 @@ def export(app):
                 "server": {"private_key": value(text, "PrivateKey"), "address": value(text, "Address"), "port": int(value(text, "ListenPort"))},
                 "others": [{"public_key": key, "allowed": allowed} for key, allowed in live.items()],
                 "internet": config.get("phone_internet", True), "dns": config.get("phone_dns", "1.1.1.1, 9.9.9.9"), "apart": config.get("clients_apart", False),
-                "wol": config.get("wol", []), "wol_targets": config.get("wol_targets", [])}
+                "wol": app.wol.items()}
 
 
 def need(condition, what):
@@ -98,10 +98,9 @@ def checked(data, clean):
     result["apart"] = data.get("apart", False)
     need(type(result["apart"]) is bool, "cài đặt")
     if "wol" in data:  # Not in a file of an earlier version.
-        result["wol"] = wol.checked(data["wol"])
-    if "wol_targets" in data:
-        need(isinstance(data["wol_targets"], list) and all(isinstance(t, str) for t in data["wol_targets"]), "nơi gửi WOL")
-        result["wol_targets"] = wol.targets(" ".join(data["wol_targets"]))
+        common = data.get("wol_targets", [])  # Only 1.7.2 has them.
+        need(isinstance(common, list) and all(isinstance(t, str) for t in common), "nơi gửi WOL")
+        result["wol"] = wol.checked(data["wol"], " ".join(common))
     for name, client in clients.items():
         need(NAME.fullmatch(name) and isinstance(client, dict), "tên máy")
         new = {"public_key": once(secret(client.get("public_key"), name)), "listen_port": number(client.get("listen_port"), 1, 65535, name),
@@ -146,7 +145,9 @@ def restore(app, data, clean):
         files.save(app.config_path + BEFORE, {"config": config, "conf": app.peers.conf()})
         host = config["endpoint"].rpartition(":")[0]  # This machine, but the port that the clients know.
         config.update(public_key=public, endpoint="%s:%d" % (host, new["port"]), clients=new["clients"], phone_internet=new["internet"], phone_dns=new["dns"], clients_apart=new["apart"], restored=True)
-        config.update({key: new[key] for key in ("wol", "wol_targets") if key in new})
+        if "wol" in new:
+            config["wol"] = new["wol"]
+            config.pop("wol_targets", None)
         app.peers.usage = {name: {"used": c.pop("used"), "seen": 0, "key": c["public_key"]} for name, c in new["clients"].items()}
         files.save(app.peers.usage_path(), app.peers.usage)
         app.peers.save_conf("\n".join(lines) + "\n")

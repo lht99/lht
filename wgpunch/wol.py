@@ -12,12 +12,14 @@ import threading
 import time
 
 from . import files
+from .awake import Watch
 from .server_common import Refused
-from .wg import WgError
 
 log = logging.getLogger("wol")
 MOST = 200           # Machines in the list.
-MOST_TARGETS = 10
+MOST_TARGETS = 10    # Of one machine.
+LOOKUP_SECONDS = 4
+EVERYBODY = "255.255.255.255"  # Never passes a router, and leaves through the card whose address the socket has.
 PORTS = (9, 7)
 KEEP_SECONDS = 60    # The clients ask every 20 seconds.
 
@@ -30,6 +32,7 @@ def mac(text):
 
 
 def packet(address):
+    """AMD's Magic Packet: six times FF, the MAC address sixteen times, 102 bytes."""
     return b"\xff" * 6 + bytes.fromhex(address.replace(":", "")) * 16
 
 
@@ -42,7 +45,7 @@ def interfaces():
     found = []
     for line in (linux.call("ip", "-o", "-4", "address", "show", "up") or "").splitlines():
         match = re.match(r"\d+:\s+([^\s@]+)\S*\s+inet ([0-9.]+)/(\d+)", line)
-        if not match or re.fullmatch(r"docker\d+|br-[0-9a-f]{12}|docker_gwbridge", match.group(1)):
+        if not match or re.fullmatch(r"docker\d+|br-[0-9a-f]{12}|docker_gwbridge|docker-[0-9a-f]+|veth.*", match.group(1)):
             continue
         try:
             with open("/sys/class/net/%s/flags" % match.group(1)) as handle:
@@ -61,13 +64,17 @@ def is_lan(card, public):
     return card.ip.is_private or bool(card.ip.is_global and public and not any(ip in card.network for ip in public))
 
 
+def cards(skip, public=()):
+    """The cards of this machine in a LAN, but the VPN itself. public: the IPs that others see this machine with."""
+    public, found = addresses(public), [ipaddress.IPv4Interface("%s/%d" % item) for item in interfaces()]
+    return [c for c in found if c.network.prefixlen < 31 and c.ip not in skip and is_lan(c, public)]
+
+
 def networks(skip, public=()):
-    """broadcast address -> own address, of each LAN but the VPN itself. public: the IPs that others see this machine with."""
-    found, public = {}, addresses(public)
-    for address, length in interfaces():
-        card = ipaddress.IPv4Interface("%s/%d" % (address, length))
-        if length < 31 and card.ip not in skip and is_lan(card, public):
-            found.setdefault(str(card.network.broadcast_address), address)
+    """broadcast address -> own address, of each LAN."""
+    found = {}
+    for card in cards(skip, public):
+        found.setdefault(str(card.network.broadcast_address), str(card.ip))
     return found
 
 
@@ -103,46 +110,80 @@ def send(address, skip, public=()):
     return sent
 
 
+def usable(ip):
+    return not (ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved)
+
+
 def targets(text):
-    """Where the owner also wants it sent: "IP", "IP:port" or "network/length", as a clean list."""
-    found, wrong = [], Refused(400, "Nơi gửi phải là IP, IP:port hoặc mạng, ví dụ 113.20.10.5:9 hoặc 192.168.5.0/24, cách nhau bằng dấu phẩy")
+    """What the owner entered, as a clean list: "IP", "name", either with ":port", or "network/length"."""
+    found, wrong = [], Refused(400, "Nơi gửi phải là IP, tên miền DDNS (thêm :port nếu cần) hoặc mạng, ví dụ 113.20.10.5:9, nha.ddns.net:9, 192.168.5.0/24, cách nhau bằng dấu phẩy")
     if not isinstance(text, str) or len(text) > 500:
         raise wrong
     for item in text.replace(",", " ").split():
-        match = re.fullmatch(r"([0-9.]{7,15})(?::([0-9]{1,5})|/([0-9]{1,2}))?", item)
+        match = re.fullmatch(r"([A-Za-z0-9.-]{1,253})(?::([0-9]{1,5})|/([0-9]{1,2}))?", item)
+        if not match:
+            raise wrong
+        host, port, length = match.group(1).lower(), match.group(2), match.group(3)
         try:
-            ip = ipaddress.IPv4Address(match.group(1))
-            if match.group(3):
-                network = ipaddress.ip_network("%s/%s" % (ip, match.group(3)), strict=False)
+            if re.fullmatch(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]", host) and not length:
+                ip = None  # Looked up at every sending: the address of such a name changes.
+            else:
+                ip = ipaddress.IPv4Address(host)
+            if length:
+                network = ipaddress.ip_network("%s/%s" % (ip, length), strict=False)
+                host, ip = str(network), network.broadcast_address
                 if not 16 <= network.prefixlen <= 30:
                     raise ValueError
-                item, ip = str(network), network.broadcast_address
-            elif match.group(2):
-                if not 1 <= int(match.group(2)) <= 65535:
-                    raise ValueError
-                item = "%s:%d" % (ip, int(match.group(2)))
-        except (AttributeError, ValueError):
+            if port and not 1 <= int(port) <= 65535:
+                raise ValueError
+        except ValueError:
             raise wrong
-        if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+        if ip is not None and not usable(ip) and host != EVERYBODY:
             raise wrong
+        item = "%s:%d" % (host, int(port)) if port else host
         if item not in found:
             found.append(item)
     if len(found) > MOST_TARGETS:
-        raise Refused(400, "Tối đa %d nơi gửi" % MOST_TARGETS)
+        raise Refused(400, "Tối đa %d nơi gửi cho một máy" % MOST_TARGETS)
     return found
 
 
-def send_to(address, items):
-    """To the places that the owner entered; those that worked."""
-    data, sent = packet(mac(address)), []
+def lookup(name):
+    """The IPv4 address of a name now. The system may take very long to say that there is none."""
+    found = []
+
+    def ask():
+        try:
+            found.extend(row[4][0] for row in socket.getaddrinfo(name, None, socket.AF_INET, socket.SOCK_DGRAM))
+        except (OSError, UnicodeError):
+            pass
+    thread = threading.Thread(target=ask, daemon=True)
+    thread.start()
+    thread.join(LOOKUP_SECONDS)
+    good = [ip for ip in list(found) if usable(ipaddress.IPv4Address(ip))]
+    if not good:
+        raise OSError("không tìm được IPv4 của tên miền")
+    return good[0]
+
+
+def send_to(address, items, own=()):
+    """To the places that the owner entered: [{"to", "ip", "times"}], times 0 where it failed. own: the addresses of this machine in its LANs."""
+    data, result = packet(mac(address)), []
     for item in items:
         host, _, port = item.partition(":")
+        place = {"to": item, "ip": "", "times": 0}
         try:
-            shout(data, str(ipaddress.ip_network(host).broadcast_address), (int(port),) if port else PORTS)  # Of one IP: the IP itself.
-            sent.append(item)
+            if re.fullmatch(r"[0-9./]+", host):
+                target = str(ipaddress.ip_network(host).broadcast_address)  # Of one IP: the IP itself.
+            else:
+                target = place["ip"] = lookup(host)
+            for source in own if target == EVERYBODY and own else ("",):
+                shout(data, target, (int(port),) if port else PORTS, source)
+            place["times"] = 1
         except (OSError, ValueError) as exc:
             log.warning("Không gửi được WOL tới %s: %s", item, exc)
-    return sent
+        result.append(place)
+    return result
 
 
 def obey(answer, network):
@@ -157,16 +198,39 @@ def obey(answer, network):
             log.warning("Không gửi được WOL: %s", exc)
 
 
-def checked(items):
-    """A list from a backup."""
+def machine(name, address, auto=True, places="", ip=""):
+    """One of the list. auto: into the LANs of the gateway and of the clients; places: what the owner entered; ip: to see whether it is on."""
+    if type(auto) is not bool:
+        raise Refused(400, "invalid auto")
+    places = targets(places)
+    if not auto and not places:
+        raise Refused(400, "Hãy chọn IP tự nhận hoặc nhập ít nhất một IP để gửi")
+    if ip:
+        try:
+            found = ipaddress.IPv4Address(ip.strip())
+        except (AttributeError, ValueError):
+            raise Refused(400, "IP của máy không đúng, ví dụ đúng: 192.168.1.20")
+        if not usable(found):
+            raise Refused(400, "IP của máy không đúng, ví dụ đúng: 192.168.1.20")
+        ip = str(found)
+    return {"name": clean_name(name), "mac": mac(address), "auto": auto, "targets": places, "ip": ip or ""}
+
+
+def checked(items, common=""):
+    """A list from a backup. common: the places that 1.7.2 kept for all machines together."""
+    bad = Refused(400, "File sao lưu không hợp lệ: danh sách WOL")
     if not isinstance(items, list) or len(items) > MOST:
-        raise Refused(400, "File sao lưu không hợp lệ: danh sách WOL")
+        raise bad
     found = {}
     for item in items:
         if not isinstance(item, dict):
-            raise Refused(400, "File sao lưu không hợp lệ: danh sách WOL")
-        found[mac(item.get("mac"))] = clean_name(item.get("name"))
-    return [{"name": name, "mac": address} for address, name in found.items()]
+            raise bad
+        places = item.get("targets", [])
+        if not isinstance(places, list) or not all(isinstance(p, str) for p in places):
+            raise bad
+        new = machine(item.get("name"), item.get("mac"), item.get("auto", True), " ".join(places) if "targets" in item else common, item.get("ip", ""))
+        found[new["mac"]] = new
+    return list(found.values())
 
 
 def clean_name(name):
@@ -182,46 +246,48 @@ class Wol:
     def __init__(self, app):
         self.app, self.lock = app, threading.Lock()
         self.jobs, self.number, self.given, self.seen = [], 0, {}, {}
+        self.watch = Watch(os.path.dirname(os.path.abspath(app.config_path)))
 
     def items(self):
-        return self.app.config().get("wol", [])
+        return self.complete(self.app.config())
+
+    @staticmethod
+    def complete(config):
+        """Machines from before 1.7.3 have only a name and an address."""
+        return [dict({"auto": True, "targets": config.get("wol_targets", []), "ip": ""}, **m) for m in config.get("wol", [])]
+
+    def lans(self):
+        try:
+            return cards(self.app.peers.network(), self.public())
+        except Exception as exc:  # The rest works all the same.
+            log.error("Không đọc được card mạng của gateway: %s", exc)
+            return []
 
     def places(self):
-        """For the page: the machines, the LANs of this gateway and what the owner entered."""
-        try:
-            lans = list(networks(self.app.peers.network(), self.public()))
-        except Exception as exc:  # The list is shown all the same.
-            log.error("Không đọc được card mạng của gateway: %s", exc)
-            lans = []
-        return {"machines": self.items(), "networks": lans, "targets": self.app.config().get("wol_targets", [])}
+        """For the page: the machines, the LANs of this gateway and what was sent."""
+        return {"machines": self.items(), "networks": sorted({str(c.network.broadcast_address) for c in self.lans()}), "history": self.watch.items(), "now": int(time.time())}
 
     def public(self):
         return self.app.config()["endpoint"].rpartition(":")[0], self.app.phones.egress
 
-    def save_targets(self, text):
-        found = targets(text)
-        with self.app.peers.lock:
-            config = files.load(self.app.config_path)
-            config["wol_targets"] = found
-            files.save(self.app.config_path, config)
-        return {"targets": found}
-
     def change(self, work):
         with self.app.peers.lock:
             config = files.load(self.app.config_path)
-            config["wol"] = sorted(work(config.get("wol", [])), key=lambda m: m["name"].lower())
+            config["wol"] = sorted(work(self.complete(config)), key=lambda m: m["name"].lower())
+            config.pop("wol_targets", None)  # Now with each machine.
             files.save(self.app.config_path, config)
         return {"machines": config["wol"]}
 
-    def save(self, name, address):
-        """A new machine, or another name for a known one."""
-        name, address = clean_name(name), mac(address)
+    def save(self, name, address, auto=True, places="", ip="", old=None):
+        """A new machine, or a changed one: the one with this MAC address, or with `old` when the address itself changes."""
+        new = machine(name, address, auto, places, ip)
+        gone = {new["mac"]} | ({mac(old)} if old else set())
 
         def work(items):
-            others = [m for m in items if m["mac"] != address]
+            others = [m for m in items if m["mac"] not in gone]
             if len(others) >= MOST:
                 raise Refused(409, "Danh sách đã đủ %d máy" % MOST)
-            return others + [{"name": name, "mac": address}]
+            return others + [new]
         return self.change(work)
 
     def remove(self, address):
@@ -229,25 +295,36 @@ class Wol:
         return self.change(lambda items: [m for m in items if m["mac"] != address])
 
     def wake(self, address):
+        """One click: to every place of this machine."""
         address = mac(address)
-        if address not in [m["mac"] for m in self.items()]:
+        found = next((m for m in self.items() if m["mac"] == address), None)
+        if found is None:
             raise Refused(404, "Không có máy này trong danh sách")
-        try:
-            sent = send(address, self.app.peers.network(), self.public())
-        except (WgError, OSError) as exc:  # The clients can still do it.
-            log.error("Không đọc được card mạng của gateway: %s", exc)
-            sent = []
-        extra = send_to(address, self.app.config().get("wol_targets", []))
-        with self.lock:
-            now = time.monotonic()
-            clients = sorted(n for n, at in self.seen.items() if now - at < KEEP_SECONDS and n in self.app.config()["clients"])
-            if clients:
-                self.number += 1
-                self.jobs = [j for j in self.jobs if now - j[0] < KEEP_SECONDS] + [(now, self.number, address)]
-        if not sent and not extra and not clients:
-            raise Refused(409, "Gateway này không ở trong mạng LAN nào và chưa có client cài chương trình LHTunnel nào đang kết nối, nên không có nơi để gửi. Hãy nhập mạng hoặc IP ở mục Nơi gửi lệnh")
-        log.info("WOL %s: %s; client: %s", address, ", ".join(sent + extra) or "gateway không có LAN", ", ".join(clients) or "không có")
-        return {"networks": sent, "targets": extra, "clients": clients}
+        places, networks = self.fire(found), sorted({c.network for c in self.lans()})
+        done = [p for p in places if p["times"]]
+        if not done:
+            raise Refused(409, "Không gửi được tới nơi nào. Bấm Sửa, kiểm tra IP hoặc tên miền để gửi" if places else
+                          "Không có nơi nào để gửi: gateway này không ở trong mạng LAN và không có client nào đang kết nối. Bấm Sửa rồi nhập IP để gửi")
+        log.info("WOL %s: %s", address, ", ".join(p["to"] for p in done))
+        entry = self.watch.add(found, places, networks, lambda: self.fire(found))
+        return {"networks": [p["to"] for p in done if p.get("lan")], "clients": [p["to"] for p in done if p.get("client")], "entry": entry}
+
+    def fire(self, found):
+        """Once to every place of a machine: [{"to", "ip", "times", perhaps "lan" or "client"}]."""
+        address, places = found["mac"], []
+        if found["auto"]:
+            try:
+                places = [{"to": to, "ip": "", "times": 1, "lan": True} for to in send(address, self.app.peers.network(), self.public())]
+            except Exception as exc:  # The clients can still do it.
+                log.error("Không đọc được card mạng của gateway: %s", exc)
+            with self.lock:
+                now = time.monotonic()
+                clients = sorted(n for n, at in self.seen.items() if now - at < KEEP_SECONDS and n in self.app.config()["clients"])
+                if clients:
+                    self.number += 1
+                    self.jobs = [j for j in self.jobs if now - j[0] < KEEP_SECONDS] + [(now, self.number, address)]
+            places += [{"to": name, "ip": "", "times": 1, "client": True} for name in clients]
+        return places + send_to(address, found["targets"], [str(c.ip) for c in self.lans()])
 
     def take(self, name):
         """For a client that asks: every request once."""

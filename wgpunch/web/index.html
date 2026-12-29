@@ -143,30 +143,28 @@
     <p class="muted">Chỉ đúng khi trang này mở trên chính máy cần kết nối, hoặc cùng Wi-Fi với nó. Máy ở nơi khác: vào Client, bấm tên máy → Kết nối, chép link punch gửi sang.</p>
   </div>
   <div data-view="wol" hidden>
-    <h1>Bật máy từ xa (WOL)</h1>
+    <header><h1>Bật máy từ xa (WOL)</h1><button id="wolNew" type="button">Thêm máy</button></header>
     <section>
-      <p class="muted">Bấm Bật: lệnh được gửi vào mạng LAN của gateway, của mọi client cài chương trình LHTunnel đang kết nối, và những nơi bạn nhập ở mục Nơi gửi lệnh.</p>
       <ul id="wolList"></ul>
     </section>
-    <section>
-      <h2>Nơi gửi lệnh</h2>
-      <p id="wolLan"></p>
-      <form id="wolPlaces">
-        <label for="wolTargets">Gửi thêm tới IP WAN hoặc mạng khác (tùy chọn)</label>
-        <input id="wolTargets" maxlength="500" placeholder="vd: 113.20.10.5:9, 192.168.5.0/24" autocomplete="off" autocapitalize="none" spellcheck="false">
-        <p class="muted">IP WAN: router ở đó phải chuyển port UDP này (thường là 9) tới địa chỉ broadcast của LAN. Mạng LAN: nhập dạng 192.168.5.0/24, không nhập IP của máy đang tắt. Để trống nếu chỉ cần LAN của gateway.</p>
-        <button>Lưu nơi gửi</button>
-        <p class="note" role="status"></p>
-      </form>
-    </section>
-    <section>
-      <h2>Thêm máy vào danh sách</h2>
+    <section id="wolEdit" hidden>
+      <h2 id="wolTitle"></h2>
       <form id="wolForm">
         <label for="wolName">Tên máy</label>
         <input id="wolName" maxlength="40" placeholder="vd: PC phòng làm việc" autocomplete="off" required>
         <label for="wolMac">Địa chỉ MAC của card mạng</label>
         <input id="wolMac" maxlength="24" placeholder="vd: 00:11:32:AA:BB:CC" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
-        <button>Thêm</button>
+        <fieldset>
+          <legend>Gửi lệnh tới</legend>
+          <label class="check"><input id="wolAuto" type="checkbox" checked> <span id="wolLan"></span></label>
+          <label for="wolTargets">IP WAN, tên miền DDNS hoặc mạng khác (tùy chọn)</label>
+          <input id="wolTargets" maxlength="500" placeholder="vd: nha.ddns.net:9, 113.20.10.5:9" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <p class="muted">Bấm Bật là gửi tới tất cả. Nhiều nơi thì cách nhau bằng dấu phẩy. IP WAN và DDNS: router ở đó phải chuyển port UDP này (thường là 9) vào LAN. Nhập được cả 255.255.255.255, nhưng IP tự nhận đã đủ cho LAN.</p>
+        </fieldset>
+        <label for="wolIp">IP của máy, để ping xem đã bật chưa (tùy chọn)</label>
+        <input id="wolIp" inputmode="decimal" maxlength="15" placeholder="vd: 192.168.1.20" autocomplete="off">
+        <p class="muted">Để trống thì gateway tự tìm theo MAC trong mạng LAN của nó.</p>
+        <div class="buttons"><button>Lưu</button><button id="wolCancel" type="button" class="plain">Hủy</button></div>
         <p class="note" role="status"></p>
       </form>
       <details>
@@ -176,9 +174,12 @@
           <li><strong>NAS Synology:</strong> Control Panel → Info Center → Network. Bật WOL trong Hardware &amp; Power.</li>
           <li>Bật <strong>Wake on LAN</strong> trong BIOS, và <strong>Wake on Magic Packet</strong> trong thuộc tính card mạng của Windows.</li>
           <li>Máy nên cắm dây mạng. Wi-Fi thường không nhận lệnh khi máy đã tắt.</li>
-          <li>Đổi tên: nhập lại cùng MAC với tên mới.</li>
         </ul>
       </details>
+    </section>
+    <section>
+      <h2>Lịch sử gửi lệnh</h2>
+      <ul id="wolHistory"></ul>
     </section>
   </div>
   <div data-view="settings" hidden>
@@ -252,6 +253,7 @@
       <h2>Mã OTP khi đăng nhập</h2>
       <p id="otpState"></p>
       <button id="otpStart" type="button">Tạo mã OTP</button>
+      <label id="otpRemindBox" class="check"><input id="otpRemind" type="checkbox"> Nhắc bật OTP ở trang Tổng quan</label>
       <form id="otpForm" hidden>
         <div id="otpScan" hidden>
           <p>1. Quét bằng Google Authenticator, Microsoft Authenticator hoặc ứng dụng tương tự.</p>

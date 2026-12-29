@@ -19,7 +19,7 @@ OPEN = {"/api/login", "/api/first", "/api/create-password"}
 VALUES = [None, True, 0, -1, 2 ** 70, 1.5, "", " ", "x", "laptop", "../../etc/passwd", "a\nPostUp = id", "$(id)", "`id`", "<script>", "\u0000", "\ud800", "é", "x" * 700,
           [], ["x"], {}, {"a": 1}, "10.88.88.2", "0.0.0.0/0", "8.8.8.8:1", "__proto__"]
 FIELDS = ["name", "username", "password", "otp", "code", "old", "new", "mode", "domain", "until", "quota", "internet", "dns", "endpoint", "between", "blocked", "reset", "user", "data",
-          "existing", "public_key", "app", "port", "lan", "live", "ip", "mac", "wol", "targets"]
+          "existing", "public_key", "app", "port", "lan", "live", "ip", "mac", "wol", "targets", "auto", "off"]
 
 
 class SecurityTest(WebTest):

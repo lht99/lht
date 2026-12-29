@@ -516,9 +516,17 @@ class Web:
                 client["punch"] = None if client["agent"] or not client["address"] else self.punch_link(client["address"])
                 client["qr"] = bool(config["clients"].get(client["name"], {}).get("private_key"))
                 client["share"] = config["clients"].get(client["name"], {}).get("share", {}).get("user", "")
-            return {"interface": config["interface"], "endpoint": config["endpoint"], "username": self.username(), "otp": bool(config.get("otp_secret")), "now": int(time.time()), "version": VERSION, "clients": clients}
+            return {"interface": config["interface"], "endpoint": config["endpoint"], "username": self.username(), "otp": bool(config.get("otp_secret")), "otp_quiet": config.get("otp_quiet") is True, "now": int(time.time()), "version": VERSION, "clients": clients}
         if path == "/api/punch-link":
             return {"link": self.coded_link(data.get("name"))}
+        if path == "/api/otp-reminder":  # Only whether the page speaks of it.
+            if type(data.get("off")) is not bool:
+                raise Refused(400, "invalid off")
+            with self.peers.lock:
+                config = files.load(self.app.config_path)
+                config["otp_quiet"] = data["off"]
+                files.save(self.app.config_path, config)
+            return {"off": data["off"]}
         if path == "/api/otp-new":
             return self.otp_start()
         if path == "/api/link":
@@ -554,10 +562,8 @@ class Web:
             return self.save_settings(data) if data else self.settings()
         if path == "/api/wol":
             return self.app.wol.places()
-        if path == "/api/wol-targets":
-            return self.app.wol.save_targets(data.get("targets"))
         if path == "/api/wol-save":
-            return self.app.wol.save(data.get("name"), data.get("mac"))
+            return self.app.wol.save(data.get("name"), data.get("mac"), data.get("auto", True), data.get("targets", ""), data.get("ip", ""), data.get("old"))
         if path == "/api/wol-remove":
             return self.app.wol.remove(data.get("mac"))
         if path == "/api/wol-wake":

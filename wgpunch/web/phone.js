@@ -63,6 +63,7 @@ async function choose() {
   try {  // Only a signed-in admin sees the list.
     const res = await fetch("/api/status", { method: "POST", body: "{}" });
     if (!res.ok) return;
+    $("signIn").hidden = true;
     for (const c of (await res.json()).clients.filter((c) => c.punch)) {
       const li = document.createElement("li"), a = document.createElement("a"), note = document.createElement("p");
       a.href = new URL(c.punch).pathname; a.textContent = c.name;

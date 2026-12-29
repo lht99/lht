@@ -679,7 +679,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual((config["endpoint"], config["url"], config["restored"]), ("9.9.9.9:51888", URL, True))
         self.assertIn("admin_password", config)
         self.assertTrue(config["clients_apart"])
-        self.assertEqual((config["wol"], config["wol_targets"]), (data["wol"], ["9.9.9.9:9"]))
+        self.assertEqual(config["wol"], [{"name": "PC", "mac": "00:11:32:AA:BB:CC", "auto": True, "targets": ["9.9.9.9:9"], "ip": ""}])
         self.assertEqual(config["public_key"], base64.b64encode(hashlib.sha256((key("P") + "\n").encode()).digest()).decode())
         text = self.text()
         self.assertNotIn("PostUp", text)
@@ -733,6 +733,15 @@ class WebTest(unittest.TestCase):
         self.assertEqual([self.post("/api/punch-link", {"name": n})[0] for n in ("pc", "nobody", None, ["laptop"])], [409, 404, 404, 404])
         new = self.post("/api/new-code", {"name": "laptop"})[1]["code"]
         self.assertTrue(self.post("/api/punch-link", {"name": "laptop"})[1]["link"].endswith("#" + new))
+
+    def test_reminder_of_the_one_time_code(self):
+        self.assertEqual(self.post("/api/otp-reminder", {"off": True})[0], 401)
+        self.login()
+        self.assertIs(self.post("/api/status")[1]["otp_quiet"], False)
+        self.assertEqual(self.post("/api/otp-reminder", {"off": "x"})[0], 400)
+        for off in (True, False):
+            self.assertEqual(self.post("/api/otp-reminder", {"off": off}), (200, {"off": off}))
+            self.assertIs(self.post("/api/status")[1]["otp_quiet"], off)
 
     def test_version(self):
         self.login()

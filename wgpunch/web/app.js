@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const VIEWS = ["home", "clients", "add", "punch", "wol", "gateway", "settings"], PARENT = { add: "clients", gateway: "clients" };
-let timer, otpOn = false, shownView = "";
+let timer, otpOn = false, otpQuiet = false, shownView = "";
 let opened = null;  // The machine in the dialog: {name, c, now, tab, update}
 
 async function call(path, data = {}) {
@@ -39,8 +39,8 @@ function show(home) {
   if (home) timer = setInterval(() => document.hidden || editing() || refresh(), 5000);
   else {
     for (const box of document.querySelectorAll("dialog[open]")) box.close();
-    stopPunch(); askOtp(); startAdd(); machines = [];
-    for (const id of ["wolList", "list", "attention", "tiles"]) $(id).replaceChildren();
+    stopPunch(); askOtp(); startAdd(); closeWol(); machines = []; waking.clear();
+    for (const id of ["wolList", "wolHistory", "list", "attention", "tiles"]) $(id).replaceChildren();
     $($("username").value ? "password" : "username").focus();
   }
   view();
@@ -140,13 +140,14 @@ async function refresh() {
   try {
     const s = await call("status");
     $("problem").textContent = "";
-    otpOn = s.otp; $("changeOtp").hidden = $("backupOtp").hidden = !otpOn;
+    otpOn = s.otp; otpQuiet = s.otp_quiet; if (document.activeElement !== $("otpRemind")) $("otpRemind").checked = !otpQuiet; $("changeOtp").hidden = $("backupOtp").hidden = !otpOn;
     if (!$("user2").value) $("user2").value = s.username;
     $("version").textContent = s.version ? `LHTunnel ${s.version}` : "";
     $("server").textContent = [$("version").textContent, s.interface, s.endpoint].filter(Boolean).join(" · ");
     showWaiting(s.clients);
     machines = s.clients; now = s.now;
     drawPunch(); drawHome(); drawList(); updateMachine();
+    if (waking.size) loadWol();
     return true;
   } catch (e) { $("problem").textContent = e.message; return false; }
 }
@@ -169,13 +170,13 @@ function redraw(box, items, build) {
 // --- Overview
 
 function drawHome() {
-  const wrong = machines.map((c) => [c, issues(c, now)]).filter(([, list]) => list.length), count = wrong.length + (otpOn ? 0 : 1);
+  const wrong = machines.map((c) => [c, issues(c, now)]).filter(([, list]) => list.length), remind = !otpOn && !otpQuiet, count = wrong.length + (remind ? 1 : 0);
   const work = { "Đang nối": () => openList("on"), "Đã dùng": () => openList("all"), "Cần chú ý": () => $("attention").scrollIntoView({ block: "center" }), "Mã OTP": openOtp };
   redraw($("tiles"), [
     ["Đang nối", `${machines.filter((c) => online(c, now)).length}/${machines.length}`, "máy", ""],
     ["Đã dùng", size(machines.reduce((sum, c) => sum + c.used, 0)), "tổng mọi máy", ""],
     ["Cần chú ý", String(count), count ? "mục bên dưới" : "mọi thứ ổn", count ? "warn" : ""],
-    ["Mã OTP", otpOn ? "Bật" : "Tắt", "khi đăng nhập", otpOn ? "" : "warn"],
+    ["Mã OTP", otpOn ? "Bật" : "Tắt", "khi đăng nhập", remind ? "warn" : ""],
   ], ([label, value, note, cls]) => {
     const button = el("button", "", "tile " + cls);
     button.type = "button"; button.dataset.key = label; button.onclick = work[label];
@@ -183,7 +184,7 @@ function drawHome() {
     return button;
   });
   const items = wrong.map(([c, list]) => ({ name: c.name, title: c.name, text: list.map((i) => i[0]).join(" · "), label: "Xử lý", tab: list[0][1] }));
-  if (!otpOn) items.push({ title: "OTP đang tắt", text: "Bật lên thì lộ mật khẩu cũng chưa đủ để vào trang này.", label: "Bật OTP" });
+  if (remind) items.push({ title: "OTP đang tắt", text: "Bật lên thì lộ mật khẩu cũng chưa đủ để vào trang này.", label: "Bật OTP" });
   if (!machines.length) items.unshift({ none: true });
   if (!items.length) items.push({ fine: true });
   redraw($("attention"), items, ({ name, title, text, label, tab, none, fine }) => {
@@ -192,9 +193,19 @@ function drawHome() {
     const li = el("li", "", "row"), words = el("div"), button = el("button", label, "plain");
     button.type = "button"; button.dataset.key = name ? "m-" + name : "otp"; button.setAttribute("aria-label", `${label}: ${title}`); button.onclick = name ? () => openMachine(name, tab) : openOtp;
     words.append(el("strong", title), el("p", text, "muted")); li.append(words, button);
+    if (!name) {
+      const buttons = el("div", "", "buttons"), off = action("Tắt nhắc", "plain", () => remindOtp(false));
+      off.dataset.key = "otp-off"; buttons.append(off, button); li.append(buttons); li.classList.add("wol");
+    }
     return li;
   });
 }
+
+async function remindOtp(on) {
+  await call("otp-reminder", { off: !on });
+  await refresh(); toast(on ? "Sẽ nhắc bật OTP ở Tổng quan." : "Đã tắt nhắc. Vẫn bật OTP được trong Cài đặt.");
+}
+$("otpRemind").onchange = async (event) => { try { await remindOtp(event.target.checked); } catch (e) { event.target.checked = !event.target.checked; toast(e.message, true); } };
 
 function openOtp() {
   location.hash = "settings";
@@ -745,52 +756,79 @@ $("gatewayLink").onclick = async () => {
   } catch (e) { error.textContent = e.message; }
 };
 
-// Machines that are switched off. The packet has no answer, so only the sending can be shown.
-function drawWol(machines) {
-  $("wolList").replaceChildren(...(machines.length ? machines.map((m) => {
-    const li = el("li"), row = el("div", "", "row"), name = el("div"), buttons = el("div", "", "buttons"), note = el("p"), on = el("button", "Bật"), off = el("button", "Xóa", "danger");
-    on.type = off.type = "button"; on.setAttribute("aria-label", `Bật ${m.name}`); off.setAttribute("aria-label", `Xóa ${m.name}`); note.setAttribute("role", "status");
-    const run = (button, work) => async () => {
-      button.disabled = true; note.textContent = "";
-      try { note.textContent = await work(); note.className = "on"; } catch (e) { note.textContent = e.message; note.className = "error"; }
-      button.disabled = false;
-    };
-    on.onclick = run(on, async () => {
-      const r = await call("wol-wake", { mac: m.mac });
-      return [r.networks.length ? `Đã gửi vào mạng LAN của gateway (${r.networks.join(", ")}).` : "Gateway không ở trong mạng LAN.",
-        r.targets.length ? `Đã gửi tới ${r.targets.join(", ")}.` : "",
-        r.clients.length ? `Mạng của ${r.clients.join(", ")}: gửi trong 20 giây.` : "", "Máy cần khoảng một phút để khởi động."].filter(Boolean).join(" ");
-    });
-    off.onclick = run(off, async () => {
-      if (await ask(`Xóa ${m.name} khỏi danh sách?`, "Trang này không bật được máy đó nữa cho tới khi bạn nhập lại địa chỉ MAC. Máy không bị ảnh hưởng.", "Xóa")) { drawWol((await call("wol-remove", { mac: m.mac })).machines); toast(`Đã xóa ${m.name}.`); }
-      return "";
-    });
-    name.append(el("strong", m.name), el("p", m.mac, "muted"));
-    buttons.append(on, off); row.append(name, buttons); li.append(row, note);
+// --- Machines that are switched off. The packet has no answer, so the gateway pings them for five minutes.
+
+let wolMachines = [], wolEdited = "", waking = new Set();  // wolEdited: the MAC address of the machine in the form; waking: entries of the history whose end is not known yet.
+const WAKE_SECONDS = 300, WAKE_TIMES = 5;  // As in awake.py.
+
+function wakeResult(h, at) {
+  const time = `Lần gửi ${Math.max(1, ...h.places.map((p) => p.times))}/${WAKE_TIMES}`;
+  const ip = h.ip ? ` (${h.ip})` : "";
+  return { waiting: [`${time}, đang chờ máy phản hồi và tự gửi lại nếu chưa lên. Còn khoảng ${Math.max(1, Math.ceil((WAKE_SECONDS - (at - h.at)) / 60))} phút.`, "muted"],
+    blind: [`${time}. Máy ở mạng khác nên không kiểm tra được.`, "muted"],
+    on: [`Đã bật${ip}, phản hồi sau ${span(h.seconds)}.`, "on"],
+    already: [`Máy đang bật sẵn${ip}.`, "on"],
+    silent: ["Không thấy phản hồi trong 5 phút. Máy chưa bật, hoặc không trả lời ping.", "warning"],
+    unseen: ["Đã gửi xong, nhưng máy ở mạng khác nên không kiểm tra được. Bấm Sửa, nhập IP của máy để ping.", "muted"],
+    again: ["Đã bấm Bật lần nữa sau đó.", "muted"],
+    unknown: ["Gateway khởi động lại nên không kiểm tra tiếp được.", "muted"] }[h.state] || ["", "muted"];
+}
+
+const wakePlaces = (h) => "Đã gửi: " + h.places.map((p) => `${p.client ? "mạng của " : ""}${p.to}${p.ip ? ` (${p.ip})` : ""} ${p.times ? `${p.times} lần` : "không gửi được"}`).join(", ") + ".";
+
+function drawWol(r) {
+  wolMachines = r.machines;
+  const lan = r.networks.join(", ");
+  $("wolLan").textContent = `IP tự nhận: ${lan || "gateway không ở trong mạng LAN nào"}, và mạng của các client đang kết nối`;
+  for (const h of r.history) {  // Told on whatever page the admin is by now.
+    if (h.state === "waiting" || h.state === "blind") waking.add(h.id);
+    else if (waking.delete(h.id) && h.state !== "again") toast(`${h.name}: ${wakeResult(h, r.now)[0]}`, h.state === "silent");
+  }
+  redraw($("wolList"), wolMachines.length ? wolMachines.map((m) => {
+    const last = r.history.find((h) => h.mac === m.mac);
+    return { name: m.name, mac: m.mac, to: [m.auto ? lan || "mạng của client" : "", ...m.targets].filter(Boolean).join(", "), last: last ? [wakePlaces(last), date(last.at), ...wakeResult(last, r.now)] : null };
+  }) : [{ none: true }], (m) => {
+    if (m.none) return empty("Chưa có máy nào để bật.", "Thêm máy cần bật", () => editWol());
+    const li = el("li"), row = el("div", "", "row wol"), words = el("div"), buttons = el("div", "", "buttons");
+    const button = (text, cls, work) => { const b = action(text, cls, work); b.dataset.key = text + m.mac; b.setAttribute("aria-label", `${text} ${m.name}`); return b; };
+    words.append(el("strong", m.name), el("p", m.mac, "muted"), el("p", `Gửi tới: ${m.to}`, "muted"));
+    buttons.append(button("Bật", "", async () => { await call("wol-wake", { mac: m.mac }); toast(`Đã gửi lệnh bật ${m.name}.`); await loadWol(); }),
+      button("Sửa", "plain", () => editWol(wolMachines.find((x) => x.mac === m.mac))),
+      button("Xóa", "danger", async () => {
+        if (!await ask(`Xóa ${m.name} khỏi danh sách?`, "Trang này không bật được máy đó nữa cho tới khi bạn nhập lại địa chỉ MAC. Máy không bị ảnh hưởng.", "Xóa")) return;
+        await call("wol-remove", { mac: m.mac }); if (wolEdited === m.mac) closeWol(); await loadWol(); toast(`Đã xóa ${m.name}.`);
+      }));
+    row.append(words, buttons); li.append(row);
+    if (m.last) li.append(el("p", `${m.last[1]}. ${m.last[0]}`, "muted"), el("p", m.last[2], m.last[3]));
     return li;
-  }) : [empty("Chưa có máy nào để bật.", "Thêm máy cần bật", () => $("wolName").focus())]));
+  });
+  redraw($("wolHistory"), r.history.length ? r.history.map((h) => [h.name, date(h.at), wakePlaces(h), wakeResult(h, r.now)]) : [["none"]], ([name, at, to, result]) => {
+    const li = el("li"), top = el("div", "", "row");
+    if (!at) return el("li", "Chưa gửi lệnh nào.", "muted");
+    top.append(el("strong", name), el("span", at, "muted")); li.append(top, el("p", to, "muted"), el("p", ...result));
+    return li;
+  });
 }
 
 async function loadWol() {
-  try {
-    const r = await call("wol");
-    drawWol(r.machines);
-    $("wolLan").textContent = r.networks.length ? `Mạng LAN của gateway: ${r.networks.join(", ")} (tự nhận).` : "Gateway không ở trong mạng LAN nào.";
-    if (!$("wolPlaces").dataset.dirty) $("wolTargets").value = r.targets.join(", ");
-  } catch (e) { $("problem").textContent = e.message; }
+  try { drawWol(await call("wol")); } catch (e) { $("problem").textContent = e.message; }
 }
 
-$("wolPlaces").onsubmit = (event) => submit(event, async () => {
-  const r = await call("wol-targets", { targets: $("wolTargets").value });
-  $("wolTargets").value = r.targets.join(", ");
-  return r.targets.length ? "Đã lưu. Lần bật sau sẽ gửi thêm tới các nơi này." : "Đã lưu, chỉ gửi vào mạng LAN.";
-});
+function editWol(m) {  // Without a machine: a new one.
+  wolEdited = m?.mac || "";
+  $("wolForm").reset(); delete $("wolForm").dataset.dirty; $("wolForm").querySelector(".note").textContent = "";
+  $("wolTitle").textContent = m ? `Sửa ${m.name}` : "Thêm máy";
+  if (m) { $("wolName").value = m.name; $("wolMac").value = m.mac; $("wolAuto").checked = m.auto; $("wolTargets").value = m.targets.join(", "); $("wolIp").value = m.ip; }
+  $("wolEdit").hidden = false; $("wolEdit").scrollIntoView({ block: "nearest" }); $("wolName").focus({ preventScroll: true });
+}
+function closeWol() { wolEdited = ""; $("wolForm").reset(); delete $("wolForm").dataset.dirty; $("wolEdit").hidden = true; }
+$("wolNew").onclick = () => editWol();
+$("wolCancel").onclick = closeWol;
 
 $("wolForm").onsubmit = (event) => submit(event, async () => {
   const name = $("wolName").value.trim();
-  drawWol((await call("wol-save", { name, mac: $("wolMac").value })).machines);
-  event.target.reset();
-  toast(`Đã lưu ${name}.`);
+  await call("wol-save", { name, mac: $("wolMac").value, auto: $("wolAuto").checked, targets: $("wolTargets").value, ip: $("wolIp").value.trim(), ...(wolEdited && { old: wolEdited }) });
+  closeWol(); await loadWol(); toast(`Đã lưu ${name}.`);
   return "";
 });
 
@@ -872,6 +910,7 @@ $("backup").onsubmit = (event) => submit(event, async () => {
 
 function drawOtp() {
   $("otpState").textContent = otpOn ? "Đang bật: đăng nhập cần thêm mã trong ứng dụng." : "Đang tắt. Bật lên thì người biết mật khẩu cũng không vào được nếu không có điện thoại của bạn.";
+  $("otpRemindBox").hidden = otpOn;
   $("otpStart").hidden = otpOn || !$("otpScan").hidden;
   $("otpForm").hidden = !otpOn && $("otpScan").hidden;
   $("otpSave").textContent = otpOn ? "Tắt OTP" : "Bật OTP"; $("otpSave").className = otpOn ? "danger" : "";

@@ -109,6 +109,22 @@ until_ok 5 grep -qx 10.0.0.2 "$W/wol-gw"
 until_ok 5 grep -qx 11.11.11.12 "$W/wol-gw2"
 until_ok 40 grep -qx 192.168.1.2 "$W/wol-cli"
 
+step "Wake-on-LAN: the gateway finds the machine by its MAC address and tells when it is on, also when it answers no ping"
+MAC=$(on natg cat /sys/class/net/lan2/address)
+last() { ask /api/wol '{}' | python3 -c 'import json,sys; h = json.load(sys.stdin)["history"][0]; print(h["state"], h["ip"], max(p["times"] for p in h["places"]))'; }
+state_is() { [ "$(last)" = "$1" ]; }
+ask /api/wol-save "{\"name\":\"box\",\"mac\":\"$MAC\"}"; echo
+ask /api/wol-wake "{\"mac\":\"$MAC\"}" >/dev/null
+until_ok 15 state_is "already 11.11.11.1 1"
+ask /api/wol-save "{\"name\":\"box\",\"mac\":\"$MAC\",\"auto\":false,\"targets\":\"255.255.255.255\"}" >/dev/null
+listen natg 255.255.255.255 wol-all; until_ok 10 test -e "$W/wol-all.ready"
+on natg ip link set lan2 arp off; on natg iptables -I INPUT -i lan2 -p icmp -j DROP; on gw ip neigh flush dev eth1
+ask /api/wol-wake "{\"mac\":\"$MAC\"}" >/dev/null
+until_ok 40 state_is "waiting  2"  # Sent again by itself.
+grep -Eqx '10\.0\.0\.2|11\.11\.11\.12' "$W/wol-all"
+on natg ip link set lan2 arp on
+is_on() { [[ "$(last)" = "on 11.11.11.1 "* ]]; }; until_ok 40 is_on
+
 step "Two clients behind their own NATs reach each other directly"
 ask /api/phone '{"name":"ci2"}' >/dev/null
 CODE2=$(ask /api/link '{"name":"ci2","mode":"client","existing":true}' | get compose | sed -n 's/^ *PUNCH_CODE: "\(.*\)"/\1/p')
