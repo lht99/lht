@@ -230,7 +230,7 @@ step "Client starts again without a code, then is removed on the gateway"
 client
 until_ok 60 on cli ping -c1 -W1 10.88.88.1
 ask /api/remove '{"name":"ci"}' || true  # Asked through the very tunnel that it ends, so the answer is lost.
-until_ok 60 restored
+until_ok 40 restored
 pkill -TERM -f 'python3 -m wgpunch.start' -P "$CLIENT" || kill -TERM "$CLIENT"
 
 fi

@@ -108,6 +108,8 @@ class Agent:
         except ApiError as exc:
             self.note = str(exc)
             log.warning("%s", exc)
+            if exc.status == 401:  # Not a client of this gateway any more: it would not answer.
+                return False
         return self.puncher.punch("server", self.key, lambda: endpoint)
 
     def pull(self):
@@ -172,6 +174,8 @@ class Agent:
                         network = self.system.local()
                     if connected:
                         moved, failures, self.note = False, 0, ""
+                    elif self.system.manages and self.refusals:
+                        pause = CHECK_SECONDS  # Make sure soon, then give the machine its network back.
                     else:
                         pause = RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)]
                         failures += 1

@@ -171,6 +171,13 @@ class ClientTest(unittest.TestCase):
         self.assertTrue(agent.connect())
         self.assertEqual(wg.endpoints, [])
 
+    def test_refused_client_does_not_punch(self):
+        def request(*_):
+            raise ApiError("unknown", 401)
+        agent, wg = self.agent(request)
+        self.assertFalse(agent.connect())
+        self.assertEqual((wg.sent, agent.refusals), (0, 1))
+
 
 class CommandTest(unittest.TestCase):
     def test_password_and_list(self):
