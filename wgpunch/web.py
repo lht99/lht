@@ -513,6 +513,7 @@ class Web:
                 own = self.settings(client["name"])
                 client.update(internet=own["internet"], dns=own["dns"])
                 client["direct"] = self.app.pairs.live(client["name"]) if client["agent"] else []
+                client["offline"] = self.app.pairs.offline(client["name"])
                 client["punch"] = None if client["agent"] or not client["address"] else self.punch_link(client["address"])
                 client["qr"] = bool(config["clients"].get(client["name"], {}).get("private_key"))
                 client["share"] = config["clients"].get(client["name"], {}).get("share", {}).get("user", "")

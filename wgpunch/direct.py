@@ -44,6 +44,16 @@ def in_lan(address):
 class Pairs:
     def __init__(self, app):
         self.app, self.lock, self.seen, self.pairs = app, threading.Lock(), {}, {}
+        self.cut = {}  # name -> when it last said that it does not reach the Internet through this gateway
+
+    def internet(self, name, works):
+        if works is False:
+            self.cut[name] = time.monotonic()
+        else:
+            self.cut.pop(name, None)
+
+    def offline(self, name):
+        return time.monotonic() - self.cut.get(name, float("-inf")) < FRESH_SECONDS
 
     def ask(self, name, ip, lan, live, quick=False):
         """What this client should know about the others now. live: the start of the keys that it hears directly.
@@ -126,7 +136,7 @@ class Direct:
     def ask(self):
         config = self.agent.config
         live = [key[:8] for key, seen in self.known.items() if seen["hears"]]
-        answer = self.agent.api.request("POST", "/punch/-/peers", {"lan": self.agent.system.local() or "", "live": live, "wol": True, "quick": True})
+        answer = self.agent.api.request("POST", "/punch/-/peers", {"lan": self.agent.system.local() or "", "live": live, "wol": True, "quick": True, "internet": self.agent.line.internet})
         wol.obey(answer, config["network"])
         before, self.wanted = self.wanted, {p["key"]: p for p in answer.get("peers", []) if self.valid(p, config)}
         for key, peer in self.wanted.items():

@@ -52,7 +52,7 @@ class World:
 class Node:
     def __init__(self, world, name):
         self.world, self.name, self.table, self.on, self.interface = world, name, {}, True, "lht"
-        agent = types.SimpleNamespace(wg=self, key=G, paused=False, removed=False, api=self, system=types.SimpleNamespace(local=lambda: world.lan[name]),
+        agent = types.SimpleNamespace(wg=self, key=G, paused=False, removed=False, api=self, line=types.SimpleNamespace(internet=None), system=types.SimpleNamespace(local=lambda: world.lan[name]),
                                       config={"network": "10.88.88.0/24", "address": ADDRESS[name] + "/24", "server_public_key": G, "server_address": "10.88.88.1"})
         self.direct = direct.Direct(agent, lambda: world.time, lambda: world.time)
         self.asked, self.quick = 0, True

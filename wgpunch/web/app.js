@@ -479,6 +479,7 @@ function infoTab() {
     const wrong = issues(c, now), rows = [
       ["Kết nối gần nhất", c.handshake ? ago(Math.max(0, now - c.handshake)) : "Chưa lần nào"], ["IP trong VPN", c.address.replace(/\/32/g, "") || "—"], ["Địa chỉ hiện tại", c.endpoint || "Chưa có"],
       ["Dung lượng", usedText(c) + (c.quota ? "" : ", không giới hạn")], ["Hạn dùng", c.until ? date(c.until) : "Không hạn"], ["Loại", c.agent ? "Cài chương trình, tự kết nối" : "Ứng dụng WireGuard, cần punch"]];
+    if (c.offline) rows.push(["Internet qua gateway", "Không ra được. Kiểm tra mạng của gateway."]);
     if (c.direct?.length) rows.push(["Nối thẳng với", c.direct.join(", ")]);
     problems.replaceChildren(...wrong.map(([text, tab]) => {
       const line = el("div", "", "row notice"), button = el("button", "Xử lý", "plain");

@@ -273,6 +273,10 @@ class EnrollTest(unittest.TestCase):
         self.assertEqual(agent.public, "8.8.4.4:51821")
         agent.direct.ask()  # Nobody else is there.
         self.assertEqual(agent.direct.wanted, {})
+        for state, shown in ((False, True), (True, False), (False, True), (None, False)):
+            agent.line.internet = state
+            agent.direct.ask()
+            self.assertEqual(behind.app.pairs.offline("pc"), shown)
         agent.api.token = "x"
         with self.assertRaises(client.ApiError):
             agent.direct.ask()

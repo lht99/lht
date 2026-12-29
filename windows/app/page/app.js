@@ -14,7 +14,7 @@ async function call(path, data = {}) {
 
 function draw(s) {
   $("main").hidden = !s.registered; $("join").hidden = s.registered;
-  $("error").textContent = s.message || "";
+  $("error").textContent = s.message || (s.on && s.connected && s.offline ? "Gateway trả lời nhưng không có Internet. Kiểm tra mạng của gateway." : "");
   if (!s.registered) return;
   on = s.on;
   $("state").textContent = !s.on ? "Đã tắt" : s.connected ? "Đã kết nối" : "Đang kết nối…";

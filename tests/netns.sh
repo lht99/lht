@@ -148,6 +148,21 @@ sleep 5; for _ in 1 2 3; do reach >/dev/null; done
 on inet iptables -D FORWARD -o g -j DROP; on inet iptables -D FORWARD -i g -j DROP
 until_ok 60 on cli ping -c1 -W1 10.88.88.1; until_ok 60 on cli2 ping -c1 -W1 10.88.88.1
 
+step "The gateway does not answer: noticed by ping, and connected again"
+on inet iptables -I FORWARD -p udp -o g -j DROP; on inet iptables -I FORWARD -p udp -i g -j DROP
+until_ok 30 grep -q "Gateway không trả lời" "$W/cli.log"
+on inet iptables -D FORWARD -p udp -o g -j DROP; on inet iptables -D FORWARD -p udp -i g -j DROP
+until_ok 60 grep -q "Gateway trả lời lại" "$W/cli.log"
+until_ok 30 on cli2 ping -c1 -W1 10.88.88.1
+
+step "The gateway answers but has no Internet"
+offline() { [ "$(ask /api/status '{}' | python3 -c 'import json,sys; print(next(c["offline"] for c in json.load(sys.stdin)["clients"] if c["name"] == "ci"))')" = "$1" ]; }
+offline False
+on gw iptables -t mangle -I FORWARD -i lht ! -o lht -p icmp -j DROP
+until_ok 60 grep -q "không ra được Internet" "$W/cli.log"; until_ok 30 offline True
+on gw iptables -t mangle -D FORWARD -i lht ! -o lht -p icmp -j DROP
+until_ok 40 offline False
+
 step "Direct way closed: back through the gateway, and direct again when it opens"
 on inet iptables -I FORWARD -i c -o two -j DROP; on inet iptables -I FORWARD -i two -o c -j DROP
 until_ok 25 relayed

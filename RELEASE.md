@@ -54,13 +54,14 @@ Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc th�
 
 ## Mới trong bản này
 
-**Chuyển về gateway nhanh hơn khi hai máy mất đường nối thẳng:**
+**Phát hiện mất kết nối bằng ping:** máy cài LHTunnel (Docker, Linux, Windows) ping song song gateway và Internet.
 
-- Đứt cả hai chiều: khoảng 20 giây (trước là 30 giây).
-- Chỉ đứt một chiều: khoảng 35 giây (trước là tới 90 giây).
-- Đường thẳng thông lại sau thời gian dài: tự nối thẳng trong khoảng 4 phút (trước là 8 phút).
-- Đường chỉ thông một chiều không bao giờ được dùng.
+- Gateway không trả lời khoảng 15 giây thì tự nối lại ngay (trước phải chờ gần 3 phút).
+- Gateway trả lời nhưng không có Internet thì báo trong log, trên trang client Windows và ở chi tiết máy trên trang quản trị. Máy không tự ra mạng ngoài VPN, nên không lộ IP thật.
+- Gateway chặn ping (Windows thường chặn) thì hoạt động như bản trước.
 
-Cập nhật gateway và **cả hai máy** để có tốc độ mới. Máy còn bản cũ vẫn chạy như trước. Máy, khóa và link cũ không đổi.
+Bản 1.7.5: chuyển về gateway nhanh hơn khi hai máy mất đường nối thẳng, khoảng 20 giây.
+
+Cập nhật gateway và các máy cài LHTunnel để có tính năng này. Máy, khóa và link cũ không đổi.
 
 Hướng dẫn đầy đủ: [README](https://github.com/lht99/lhtpunch#readme)

@@ -35,6 +35,7 @@ Dừng container thì mạng trở lại như cũ. Một máy chỉ chạy một
 
 Bật, tắt ở **Cài đặt → Cho các máy trong VPN thấy nhau** (gateway Docker, mặc định bật). Hai máy cùng cài chương trình LHTunnel tự nối thẳng với nhau;
 không được thì đi qua gateway. Điện thoại và máy dùng file `.conf` luôn đi qua gateway. Phần nối thẳng không tính vào giới hạn dung lượng.
+Máy cài LHTunnel ping gateway mỗi 3 giây: mất trả lời khoảng 15 giây thì tự nối lại. Gateway mất Internet thì báo, máy không tự ra mạng ngoài VPN.
 
 ## Khóa trang quản trị bằng Cloudflare Access
 

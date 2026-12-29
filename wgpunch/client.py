@@ -6,6 +6,7 @@ import time
 from . import http
 from .direct import Direct
 from .http import Api, ApiError, local_ip
+from .line import Line
 from .punch import Puncher
 from .wg import WgError, WireGuard
 
@@ -62,7 +63,7 @@ class Agent:
         self.puncher = puncher or Puncher(self.wg)
         self.wake, self.paused, self.public, self.note = threading.Event(), False, "", ""
         self.refusals, self.removed = 0, False
-        self.direct, self.started = Direct(self), False
+        self.direct, self.line, self.started = Direct(self), Line(self), False
         if config.get("addresses"):
             http.KNOWN.setdefault(self.api.host, config["addresses"])
 
@@ -132,6 +133,7 @@ class Agent:
         if self.system.manages and not self.started:
             self.started = True
             threading.Thread(target=self.direct.run, daemon=True).start()
+            threading.Thread(target=self.line.run, daemon=True).start()
         network, moved, failures, asked = self.system.local(), False, 0, float("-inf")
         while True:
             pause = CHECK_SECONDS
