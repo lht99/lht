@@ -10,7 +10,7 @@ Vào mạng nhà từ xa hoặc ra Internet qua VPS của bạn. Điện thoại
 - **Kết nối đi thẳng:** Cloudflare Tunnel chỉ giúp hai bên biết địa chỉ của nhau, dữ liệu VPN không qua Cloudflare.
 - **Tự nối lại:** máy cài bằng lệnh tự kết nối. Điện thoại mở link punch rồi bật WireGuard, trang báo luôn IP public cũ và mới.
 - **Quản lý từng máy:** hạn dùng, dung lượng, tạm khóa, chia sẻ cho người khác.
-- **Bật máy từ xa (WOL)** trong mạng LAN.
+- **Bật máy từ xa (WOL):** bấm một nút, gateway gửi lệnh vào LAN, IP WAN hoặc tên miền DDNS, ping và báo khi máy đã lên. Có lịch sử gửi.
 - **An toàn hơn:** mật khẩu kèm mã OTP, sao lưu có mã hóa, trang quản trị chỉ nghe ở `127.0.0.1`.
 
 ## Cài trong 5 phút
@@ -81,7 +81,7 @@ Portainer: mở stack → **Update the stack**, bật **Re-pull image**. Dòng l
 ## Tag
 
 - `latest`: bản mới nhất, nên dùng.
-- `1.7.2`, `1.7.1`…: cố định một bản.
+- `1.7.3`, `1.7.2`…: cố định một bản.
 
 Chạy trên Intel/AMD (`linux/amd64`) và ARM 64-bit (`linux/arm64`). Cũng có ở `ghcr.io/lht99/lhtpunch`.
 

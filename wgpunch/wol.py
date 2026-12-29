@@ -198,22 +198,33 @@ def obey(answer, network):
             log.warning("Không gửi được WOL: %s", exc)
 
 
-def machine(name, address, auto=True, places="", ip=""):
-    """One of the list. auto: into the LANs of the gateway and of the clients; places: what the owner entered; ip: to see whether it is on."""
+def asked(text):
+    """The IPs of a machine that are pinged, as a clean list."""
+    wrong, found = Refused(400, "IP của máy không đúng, ví dụ đúng: 192.168.1.20, 192.168.1.21. Tối đa %d IP" % MOST_TARGETS), []
+    if not isinstance(text, str) or len(text) > 500:
+        raise wrong
+    for item in text.replace(",", " ").split():
+        try:
+            ip = ipaddress.IPv4Address(item)
+        except ValueError:
+            raise wrong
+        if not usable(ip):
+            raise wrong
+        if str(ip) not in found:
+            found.append(str(ip))
+    if len(found) > MOST_TARGETS:
+        raise wrong
+    return found
+
+
+def machine(name, address, auto=True, places="", ips=""):
+    """One of the list. auto: into the LANs of the gateway and of the clients; places: what the owner entered; ips: to see whether it is on."""
     if type(auto) is not bool:
         raise Refused(400, "invalid auto")
     places = targets(places)
     if not auto and not places:
         raise Refused(400, "Hãy chọn IP tự nhận hoặc nhập ít nhất một IP để gửi")
-    if ip:
-        try:
-            found = ipaddress.IPv4Address(ip.strip())
-        except (AttributeError, ValueError):
-            raise Refused(400, "IP của máy không đúng, ví dụ đúng: 192.168.1.20")
-        if not usable(found):
-            raise Refused(400, "IP của máy không đúng, ví dụ đúng: 192.168.1.20")
-        ip = str(found)
-    return {"name": clean_name(name), "mac": mac(address), "auto": auto, "targets": places, "ip": ip or ""}
+    return {"name": clean_name(name), "mac": mac(address), "auto": auto, "targets": places, "ips": asked(ips)}
 
 
 def checked(items, common=""):
@@ -225,10 +236,10 @@ def checked(items, common=""):
     for item in items:
         if not isinstance(item, dict):
             raise bad
-        places = item.get("targets", [])
-        if not isinstance(places, list) or not all(isinstance(p, str) for p in places):
+        places, ips = item.get("targets", []), item.get("ips", [])
+        if not all(isinstance(part, list) and all(isinstance(p, str) for p in part) for part in (places, ips)):
             raise bad
-        new = machine(item.get("name"), item.get("mac"), item.get("auto", True), " ".join(places) if "targets" in item else common, item.get("ip", ""))
+        new = machine(item.get("name"), item.get("mac"), item.get("auto", True), " ".join(places) if "targets" in item else common, " ".join(ips))
         found[new["mac"]] = new
     return list(found.values())
 
@@ -254,7 +265,7 @@ class Wol:
     @staticmethod
     def complete(config):
         """Machines from before 1.7.3 have only a name and an address."""
-        return [dict({"auto": True, "targets": config.get("wol_targets", []), "ip": ""}, **m) for m in config.get("wol", [])]
+        return [dict({"auto": True, "targets": config.get("wol_targets", []), "ips": []}, **m) for m in config.get("wol", [])]
 
     def lans(self):
         try:
@@ -278,9 +289,9 @@ class Wol:
             files.save(self.app.config_path, config)
         return {"machines": config["wol"]}
 
-    def save(self, name, address, auto=True, places="", ip="", old=None):
+    def save(self, name, address, auto=True, places="", ips="", old=None):
         """A new machine, or a changed one: the one with this MAC address, or with `old` when the address itself changes."""
-        new = machine(name, address, auto, places, ip)
+        new = machine(name, address, auto, places, ips)
         gone = {new["mac"]} | ({mac(old)} if old else set())
 
         def work(items):
@@ -300,13 +311,13 @@ class Wol:
         found = next((m for m in self.items() if m["mac"] == address), None)
         if found is None:
             raise Refused(404, "Không có máy này trong danh sách")
-        places, networks = self.fire(found), sorted({c.network for c in self.lans()})
+        places = self.fire(found)
         done = [p for p in places if p["times"]]
         if not done:
             raise Refused(409, "Không gửi được tới nơi nào. Bấm Sửa, kiểm tra IP hoặc tên miền để gửi" if places else
                           "Không có nơi nào để gửi: gateway này không ở trong mạng LAN và không có client nào đang kết nối. Bấm Sửa rồi nhập IP để gửi")
         log.info("WOL %s: %s", address, ", ".join(p["to"] for p in done))
-        entry = self.watch.add(found, places, networks, lambda: self.fire(found))
+        entry = self.watch.add(found, places, lambda: self.fire(found))
         return {"networks": [p["to"] for p in done if p.get("lan")], "clients": [p["to"] for p in done if p.get("client")], "entry": entry}
 
     def fire(self, found):

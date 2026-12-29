@@ -56,7 +56,7 @@ Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc th�
 
 Bật máy từ xa (WOL) dễ dùng hơn:
 
-- **Báo máy đã bật:** gateway ping máy trong 5 phút, tự gửi lại tối đa 4 lần và dừng ngay khi máy phản hồi.
+- **Báo máy đã bật:** nhập IP của máy, gateway ping trong 5 phút, tự gửi lại tối đa 4 lần và dừng ngay khi máy phản hồi.
 - **Nơi gửi gắn với từng máy:** IP tự nhận, IP WAN hoặc tên miền DDNS nằm chung một chỗ. Bấm **Bật** một lần là gửi tới tất cả.
 - **Nút Sửa** cho từng máy: tên, MAC, nơi gửi, IP để ping.
 - **Lịch sử gửi lệnh:** đã gửi tới đâu, mấy lần, kết quả thế nào.

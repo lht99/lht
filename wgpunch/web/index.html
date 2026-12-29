@@ -161,9 +161,9 @@
           <input id="wolTargets" maxlength="500" placeholder="vd: nha.ddns.net:9, 113.20.10.5:9" autocomplete="off" autocapitalize="none" spellcheck="false">
           <p class="muted">Bấm Bật là gửi tới tất cả. Nhiều nơi thì cách nhau bằng dấu phẩy. IP WAN và DDNS: router ở đó phải chuyển port UDP này (thường là 9) vào LAN. Nhập được cả 255.255.255.255, nhưng IP tự nhận đã đủ cho LAN.</p>
         </fieldset>
-        <label for="wolIp">IP của máy, để ping xem đã bật chưa (tùy chọn)</label>
-        <input id="wolIp" inputmode="decimal" maxlength="15" placeholder="vd: 192.168.1.20" autocomplete="off">
-        <p class="muted">Để trống thì gateway tự tìm theo MAC trong mạng LAN của nó.</p>
+        <label for="wolIps">IP của máy, để ping xem đã bật chưa (tùy chọn)</label>
+        <input id="wolIps" maxlength="500" placeholder="vd: 192.168.1.20, 192.168.1.21" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <p class="muted">Nhiều IP thì cách nhau bằng dấu phẩy, một IP trả lời là đủ. Để trống thì vẫn gửi lệnh, nhưng không báo được máy đã bật. Windows thường chặn ping: phải cho phép trong tường lửa.</p>
         <div class="buttons"><button>Lưu</button><button id="wolCancel" type="button" class="plain">Hủy</button></div>
         <p class="note" role="status"></p>
       </form>

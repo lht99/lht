@@ -9,7 +9,7 @@ Vào mạng nhà từ xa hoặc ra Internet qua VPS của bạn. Mọi việc l�
 - **Điện thoại** quét mã QR. **Windows, VPS, NAS, Linux** dán một lệnh.
 - **Trang quản trị trên web:** xem máy nào cần chú ý, thêm máy, đặt hạn dùng và dung lượng, khóa máy, chia sẻ, sao lưu.
 - **Biết IP public đã đổi hay chưa:** punch xong, trang hiện IP cũ → IP mới.
-- **Bật máy từ xa (WOL)** cho máy trong mạng LAN.
+- **Bật máy từ xa (WOL):** bấm một nút, trang báo khi máy đã lên. Gửi được vào LAN, IP WAN hoặc tên miền DDNS.
 - **Đi thẳng:** Cloudflare Tunnel chỉ giúp hai bên biết địa chỉ của nhau, dữ liệu VPN không qua Cloudflare.
 
 ```mermaid
@@ -104,13 +104,18 @@ Trang cho biết IP public đã đổi so với lần trước hay chưa; IP tro
 
 ## Bật máy từ xa (WOL)
 
-Mở **Bật máy**, thêm tên và địa chỉ MAC của máy, rồi bấm **Bật**. Không cần bật VPN trước.
+Không cần bật VPN trước, chỉ cần đăng nhập trang quản trị.
 
-Từ bản 1.7.3, mỗi máy có nơi gửi riêng: IP tự nhận của mạng LAN, kèm IP WAN hoặc tên miền DDNS nếu bạn nhập. Bấm một lần là gửi tới tất cả.
-Gateway ping máy trong 5 phút, tự gửi lại tối đa 4 lần nếu chưa thấy phản hồi, và báo **Đã bật** khi máy lên. Lịch sử giữ 50 lần gửi gần nhất.
+1. Mở **Bật máy** → **Thêm máy**, nhập tên và địa chỉ MAC.
+2. Chọn nơi gửi lệnh cho máy đó. **IP tự nhận** là mạng LAN của gateway, đủ cho đa số trường hợp. Có thể nhập thêm IP WAN, tên miền DDNS hoặc mạng khác.
+3. Nhập IP của máy (một hoặc nhiều) nếu muốn trang báo máy đã bật.
+4. Bấm **Bật**: lệnh được gửi tới tất cả nơi đã chọn.
 
-Lệnh được gửi vào mạng LAN của gateway và của mọi client đang kết nối cài bằng lệnh, gói `.zip` hoặc Docker. Gateway là VPS thì cần một client như vậy
-(từ bản 1.6.0) trong mạng của máy cần bật.
+Có IP của máy thì gateway ping trong 5 phút, tự gửi lại tối đa 4 lần, báo **Đã bật** và ngừng ngay khi một IP phản hồi. Windows thường chặn ping, phải cho phép trong tường lửa.
+Trang giữ lịch sử 50 lần gửi gần nhất: gửi tới đâu, mấy lần, kết quả thế nào.
+
+- **Gateway là VPS:** cần một client cài bằng lệnh, gói `.zip` hoặc Docker (từ bản 1.6.0) đang kết nối trong mạng của máy cần bật. Client đó tự gửi lệnh vào LAN của nó.
+- **Gửi qua IP WAN hoặc DDNS:** router ở đó phải chuyển port UDP (thường là 9) vào LAN.
 
 ## Nâng cấp
 
