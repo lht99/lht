@@ -278,7 +278,7 @@ def make_handler(app):
                         ip = self.ip()
                     except Refused:
                         ip = ""
-                    answer = {"peers": app.pairs.ask(name, "" if app.phones.own(ip) else ip, data.get("lan"), data.get("live", []))}
+                    answer = {"peers": app.pairs.ask(name, "" if app.phones.own(ip) else ip, data.get("lan"), data.get("live", []), data.get("quick"))}
                     wake = app.wol.take(name) if data.get("wol") is True else []  # Older programs do not say it.
                     return dict(answer, wake=wake, public=ip) if wake else answer  # "public": to tell its LAN from the Internet.
                 return app.punch(name, key, self.ip(), data.get("port"))

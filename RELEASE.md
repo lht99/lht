@@ -54,12 +54,13 @@ Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc th�
 
 ## Mới trong bản này
 
-**Bật máy từ xa (WOL) chỉ cần nhập IP một lần:** hai ô IP được gộp thành **IP máy muốn bật**. Gateway gửi lệnh tới đó, rồi ping đúng IP đó để báo máy đã bật.
+**Chuyển về gateway nhanh hơn khi hai máy mất đường nối thẳng:**
 
-- Ô tick **IP tự nhận** vẫn gửi vào cả mạng LAN của gateway.
-- IP đã nhập ở bản 1.7.3 được tự gộp, không cần nhập lại.
-- Không báo nhầm "Đã bật" khi dùng IP WAN mà router tự trả lời ping.
+- Đứt cả hai chiều: khoảng 20 giây (trước là 30 giây).
+- Chỉ đứt một chiều: khoảng 35 giây (trước là tới 90 giây).
+- Đường thẳng thông lại sau thời gian dài: tự nối thẳng trong khoảng 4 phút (trước là 8 phút).
+- Đường chỉ thông một chiều không bao giờ được dùng.
 
-Máy, khóa và link cũ không đổi. Client đã cài không cần cập nhật.
+Cập nhật gateway và **cả hai máy** để có tốc độ mới. Máy còn bản cũ vẫn chạy như trước. Máy, khóa và link cũ không đổi.
 
 Hướng dẫn đầy đủ: [README](https://github.com/lht99/lhtpunch#readme)

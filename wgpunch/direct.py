@@ -23,7 +23,7 @@ MOST = 32             # Peers per client.
 
 FRESH_SECONDS = 60    # A client that asked within this time is there.
 TRY_SECONDS = 75      # Both ask every 20 seconds, so they send at the same time for most of this.
-AGAIN_SECONDS = 600
+AGAIN_SECONDS = 300
 
 
 def public(endpoint):
@@ -45,8 +45,9 @@ class Pairs:
     def __init__(self, app):
         self.app, self.lock, self.seen, self.pairs = app, threading.Lock(), {}, {}
 
-    def ask(self, name, ip, lan, live):
-        """What this client should know about the others now. live: the start of the keys that it hears directly."""
+    def ask(self, name, ip, lan, live, quick=False):
+        """What this client should know about the others now. live: the start of the keys that it hears directly.
+        quick: it sends every few seconds, so that the others need not wait long before they call it silent."""
         if not isinstance(live, list) or len(live) > MOST or any(not isinstance(k, str) for k in live):
             raise Refused(400, "invalid live")
         config, now = self.app.config(), time.monotonic()
@@ -60,7 +61,7 @@ class Pairs:
             state = states[name]
             # The port that the gateway sees is right even where a NAT gives another one, always the same.
             endpoint = state["endpoint"] if public(state["endpoint"]) else "%s:%d" % (ip, state["port"]) if ip else ""
-            self.seen[name] = {"at": now, "endpoint": endpoint, "lan": in_lan(lan), "port": state["port"], "live": set(live)}
+            self.seen[name] = {"at": now, "endpoint": endpoint, "lan": in_lan(lan), "port": state["port"], "live": set(live), "quick": quick is True}
             result = []
             for other in sorted(states):
                 there, key = self.seen.get(other), config["clients"].get(other, {}).get("public_key", "")
@@ -73,7 +74,7 @@ class Pairs:
                     to, back = self.between(there, self.seen[name]), self.between(self.seen[name], there)
                     use = to and back and self.now(name, other, config["clients"], tuple(sorted((to, back))), now)
                 if use:  # heard: whether the other one hears this one too. A way may close in one direction only.
-                    result.append({"name": other, "key": key, "endpoint": to,
+                    result.append({"name": other, "key": key, "endpoint": to, "quick": there and there["quick"],  # None: not known now.
                                    "address": states[other]["address"].split(",")[0].split("/")[0],
                                    "heard": there is None or config["clients"][name]["public_key"][:8] in there["live"]})
             return result[:MOST]
@@ -111,8 +112,9 @@ class Pairs:
 # --- Client
 
 ASK_SECONDS, TICK_SECONDS = 20, 3
-SEND_SECONDS = 10     # Both sides send this often, so silence means that the way is closed.
-SILENT_SECONDS = 25
+SILENT_SECONDS = 12   # Both sides send at every tick, so silence means that the way is closed. Four packets in a row are not lost by chance.
+SLOW_SILENT_SECONDS = 25  # For a program up to 1.7.4, which sends every 10 seconds.
+QUIET_SECONDS = 18    # Longer than the other side needs to call this one silent.
 SESSION_SECONDS = 180
 
 
@@ -124,9 +126,12 @@ class Direct:
     def ask(self):
         config = self.agent.config
         live = [key[:8] for key, seen in self.known.items() if seen["hears"]]
-        answer = self.agent.api.request("POST", "/punch/-/peers", {"lan": self.agent.system.local() or "", "live": live, "wol": True})
+        answer = self.agent.api.request("POST", "/punch/-/peers", {"lan": self.agent.system.local() or "", "live": live, "wol": True, "quick": True})
         wol.obey(answer, config["network"])
-        self.wanted = {p["key"]: p for p in answer.get("peers", []) if self.valid(p, config)}
+        before, self.wanted = self.wanted, {p["key"]: p for p in answer.get("peers", []) if self.valid(p, config)}
+        for key, peer in self.wanted.items():
+            if peer.get("quick") is None:  # The gateway has just started and has not heard the other one yet.
+                peer["quick"] = before.get(key, {}).get("quick", False)
         # Once is no proof: its last word may be from just before the way opened.
         self.unheard = {key: 0 if p.get("heard", True) or key[:8] not in live else self.unheard.get(key, 0) + 1 for key, p in self.wanted.items()}
 
@@ -154,36 +159,44 @@ class Direct:
         self.wg.run("set", self.wg.interface, "peer", key, *words)
 
     def tick(self):
-        present, now = self.peers(), self.clock()
+        present, now, sending = self.peers(), self.clock(), []
         for key in present:
             if key not in self.wanted:
                 self.set(key, "remove")
-        for key in [k for k in self.known if k not in self.wanted or k not in present]:
+        for key in [k for k, seen in self.known.items() if k not in self.wanted or (now >= seen["quiet"] if k not in present else False)]:
             self.known.pop(key)  # Also after the tunnel was started again.
         for key, peer in self.wanted.items():
             seen = self.known.get(key)
+            if seen and now < seen["quiet"]:
+                continue
             if seen is None:  # Without an address for now: nothing goes to a machine that may not answer.
                 if key in present:
                     self.set(key, "remove")
                 self.set(key, "endpoint", peer["endpoint"], "persistent-keepalive", "25")
-                self.known[key] = {"endpoint": peer["endpoint"], "received": 0, "heard": float("-inf"), "sent": now, "hears": False, "live": False}
+                self.known[key] = {"endpoint": peer["endpoint"], "received": 0, "heard": float("-inf"), "quiet": 0, "hears": False, "live": False}
                 continue
             allowed, handshake, received = present[key]
             if received > seen["received"]:
                 seen["heard"] = now
             seen["received"] = received
-            seen["hears"] = now - seen["heard"] <= SILENT_SECONDS and self.wall() - handshake < SESSION_SECONDS
+            seen["hears"] = now - seen["heard"] <= (SILENT_SECONDS if peer["quick"] else SLOW_SILENT_SECONDS) and self.wall() - handshake < SESSION_SECONDS
             live = seen["hears"] and self.unheard.get(key, 0) < 2
             if live != seen["live"] or bool(allowed) != live:
                 self.set(key, "allowed-ips", peer["address"] + "/32" if live else "")
                 log.info("%s: %s", peer["name"], "nối thẳng" if live else "không còn nối thẳng, đi qua gateway")
+                if seen["live"] and peer["quick"]:
+                    # Maybe only one direction closed, and the other one still hears this one and sends straight into nothing. Without
+                    # a packet from here it notices as fast. The session goes too: only a new handshake proves that both directions work.
+                    self.set(key, "remove")
+                    seen.update(live=False, hears=False, quiet=now + QUIET_SECONDS)
+                    continue
                 seen["live"] = live
             if not live and seen["endpoint"] != peer["endpoint"]:
                 self.set(key, "endpoint", peer["endpoint"])
                 seen["endpoint"] = peer["endpoint"]
-            if now - seen["sent"] >= SEND_SECONDS:
-                self.wg.send_now(key, 25)
-                seen["sent"] = now
+            sending.append(key)
+        if sending:
+            self.wg.send_each(sending, 25)
 
     def names(self):
         return sorted(self.wanted[k]["name"] for k, seen in list(self.known.items()) if seen["live"] and k in self.wanted)

@@ -55,12 +55,12 @@ class Node:
         agent = types.SimpleNamespace(wg=self, key=G, paused=False, removed=False, api=self, system=types.SimpleNamespace(local=lambda: world.lan[name]),
                                       config={"network": "10.88.88.0/24", "address": ADDRESS[name] + "/24", "server_public_key": G, "server_address": "10.88.88.1"})
         self.direct = direct.Direct(agent, lambda: world.time, lambda: world.time)
-        self.asked = 0
+        self.asked, self.quick = 0, True
 
     def request(self, method, path, body):
         if not self.world.answers:
             raise direct.ApiError("away")
-        return {"peers": self.world.pairs.ask(self.name, "", body["lan"], body["live"])}
+        return {"peers": self.world.pairs.ask(self.name, "", body["lan"], body["live"], body["quick"] and self.quick)}
 
     def step(self):
         if self.world.time - self.asked >= direct.ASK_SECONDS:
@@ -87,8 +87,9 @@ class Node:
                 peer["endpoint"] = value
         return ""
 
-    def send_now(self, key, keepalive):
-        self.table[key]["sent"] = self.world.time
+    def send_each(self, keys, keepalive):
+        for key in keys:
+            self.table[key]["sent"] = self.world.time
 
     def routes(self):
         return sorted(p["allowed"] for p in self.table.values() if p["allowed"])
@@ -121,9 +122,48 @@ class DirectTest(unittest.TestCase):
         world = World()
         world.run(60)
         world.oneway = True
-        world.run(99)
+        world.run(39)
+        self.check(world, False, False)
+        world.run(600)  # A way in one direction only is never used.
         self.check(world, False, False)
         world.oneway = False
+        world.run(320)
+        self.check(world, True, True)
+
+    def test_fast_whenever_it_closes(self):
+        for oneway in (False, True):
+            for offset in range(0, 21, 3):
+                world = World()
+                world.run(offset, only="a")
+                world.run(60)
+                self.check(world, True, True)
+                world.oneway, world.open = oneway, oneway
+                world.run(33 if oneway else 18)
+                self.check(world, False, False)
+                world.oneway, world.open = False, True
+                world.run(75)
+                self.check(world, True, True)
+
+    def test_a_few_lost_packets_change_nothing(self):
+        world = World()
+        world.run(60)
+        for _ in range(20):
+            world.open = False
+            world.run(9)
+            world.open = True
+            world.run(3)
+            self.check(world, True, True)
+
+    def test_an_older_program_is_given_more_time(self):
+        world = World()
+        world.nodes["b"].quick = False
+        world.run(60)
+        world.open = False
+        world.run(21)
+        self.assertEqual(world.nodes["a"].routes(), ["10.88.88.3/32"])
+        world.run(12)
+        self.assertEqual(world.nodes["a"].routes(), [])
+        world.open = True
         world.run(60)
         self.check(world, True, True)
 

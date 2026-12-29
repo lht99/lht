@@ -66,5 +66,9 @@ class WireGuard:
         """Turning the keepalive off and on makes WireGuard send at once, from its own UDP port.
 
         Without a session that packet is a handshake, which is what opens the NAT."""
-        self.run("set", self.interface, "peer", key, "persistent-keepalive", "0")
-        self.run("set", self.interface, "peer", key, "persistent-keepalive", str(keepalive))
+        self.send_each([key], keepalive)
+
+    def send_each(self, keys, keepalive):
+        """The same for several peers, in one go."""
+        for value in ("0", str(keepalive)):
+            self.run("set", self.interface, *[word for key in keys for word in ("peer", key, "persistent-keepalive", value)])

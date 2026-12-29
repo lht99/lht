@@ -150,13 +150,13 @@ until_ok 60 on cli ping -c1 -W1 10.88.88.1; until_ok 60 on cli2 ping -c1 -W1 10.
 
 step "Direct way closed: back through the gateway, and direct again when it opens"
 on inet iptables -I FORWARD -i c -o two -j DROP; on inet iptables -I FORWARD -i two -o c -j DROP
-until_ok 60 relayed
+until_ok 25 relayed
 on inet iptables -D FORWARD -i c -o two -j DROP; on inet iptables -D FORWARD -i two -o c -j DROP
 until_ok 90 direct; reach >/dev/null
 
 step "Only one direction closed"
 on inet iptables -I FORWARD -i c -o two -j DROP
-until_ok 130 relayed
+until_ok 45 relayed
 on inet iptables -D FORWARD -i c -o two -j DROP
 
 step "The other client starts again"
