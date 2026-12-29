@@ -563,7 +563,7 @@ class Web:
         if path == "/api/wol":
             return self.app.wol.places()
         if path == "/api/wol-save":
-            return self.app.wol.save(data.get("name"), data.get("mac"), data.get("auto", True), data.get("targets", ""), data.get("ips", ""), data.get("old"))
+            return self.app.wol.save(data.get("name"), data.get("mac"), data.get("auto", True), data.get("targets", ""), data.get("old"))
         if path == "/api/wol-remove":
             return self.app.wol.remove(data.get("mac"))
         if path == "/api/wol-wake":

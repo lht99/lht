@@ -74,13 +74,13 @@ class WolTest(WebTest):
     def test_names_are_looked_up_at_every_sending(self):
         now = ["9.9.9.9"]
         with mock.patch.object(wol.socket, "getaddrinfo", lambda *_: [(2, 2, 17, "", (ip, 0)) for ip in now]), mock.patch.object(wol, "shout") as shout:
-            self.assertEqual(wol.send_to(MAC, ["nha.ddns.net:9"]), [{"to": "nha.ddns.net:9", "ip": "9.9.9.9", "times": 1}])
+            self.assertEqual(wol.send_to(MAC, ["nha.ddns.net:9"]), [{"to": "nha.ddns.net:9", "ip": "9.9.9.9", "times": 1, "ping": "9.9.9.9", "near": False}])
             now[0] = "9.9.9.8"
             wol.send_to(MAC, ["nha.ddns.net"])
             self.assertEqual([c[0][1:] for c in shout.call_args_list], [("9.9.9.9", (9,), ""), ("9.9.9.8", wol.PORTS, "")])
             for bad in ("127.0.0.1", "169.254.169.254"):
                 now[0] = bad
-                self.assertEqual(wol.send_to(MAC, ["nha.ddns.net", "9.9.9.7"]), [{"to": "nha.ddns.net", "ip": "", "times": 0}, {"to": "9.9.9.7", "ip": "", "times": 1}])
+                self.assertEqual([(p["times"], p["ping"]) for p in wol.send_to(MAC, ["nha.ddns.net", "9.9.9.7"])], [(0, ""), (1, "9.9.9.7")])
         with mock.patch.object(wol.socket, "getaddrinfo", lambda *_: time.sleep(1)), mock.patch.object(wol, "LOOKUP_SECONDS", 0.05):
             self.assertRaises(OSError, wol.lookup, "nha.ddns.net")
 
@@ -92,19 +92,36 @@ class WolTest(WebTest):
             self.assertEqual([p["to"] for p in self.post("/api/wol-wake", {"mac": MAC})[1]["entry"]["places"]], ["255.255.255.255"])
             self.assertEqual([c[0][1:] for c in shout.call_args_list], [("255.255.255.255", wol.PORTS, own) for own in ("192.168.1.5", "11.11.11.12")])
 
+    def test_the_ip_of_the_machine_is_sent_to_and_pinged(self):
+        self.login()
+        self.cards = [("11.11.11.12", 26)]
+        with mock.patch.object(wol, "shout") as shout:
+            for auto, more in ((True, []), (False, [("11.11.11.63", (9,), "11.11.11.12")])):  # Off, it has no IP: the LAN has to hear it.
+                shout.reset_mock()
+                self.post("/api/wol-save", {"name": "PC", "mac": MAC, "auto": auto, "targets": "11.11.11.20:9, 11.11.11.63, 9.9.9.9, 10.5.5.5"})
+                entry = self.post("/api/wol-wake", {"mac": MAC})[1]["entry"]
+                self.assertEqual([c[0][1:] for c in shout.call_args_list], [("11.11.11.20", (9,), "")] + more + [(ip, wol.PORTS, "") for ip in ("11.11.11.63", "9.9.9.9", "10.5.5.5")])
+                self.assertEqual([(p["ping"], p["near"]) for p in entry["places"] if "ping" in p], [("11.11.11.20", True), ("", False), ("9.9.9.9", False), ("10.5.5.5", True)])
+                self.assertEqual(entry["state"], "waiting")
+
+    def test_no_broadcast_address_is_pinged(self):
+        with mock.patch.object(wol, "shout"):
+            places = wol.send_to(MAC, ["11.11.11.63", "192.168.5.255", "192.168.5.0/24", "255.255.255.255", "255.255.255.255:9", "192.168.5.20"], [ipaddress.IPv4Interface("11.11.11.12/26")])
+        self.assertEqual([p["ping"] for p in places], ["", "", "", "", "", "192.168.5.20"])
+
     def test_every_machine_has_its_own_places(self):
         self.login()
         save = lambda **more: self.post("/api/wol-save", dict({"name": "PC", "mac": MAC}, **more))
-        for bad in ({"auto": "x"}, {"auto": False}, {"targets": "x"}, {"targets": 5}, {"ips": "x"}, {"ips": 5}, {"ips": "9.9.9.9 127.0.0.1"}, {"ips": " ".join("9.9.9.%d" % n for n in range(11))}, {"old": "x"}):
+        for bad in ({"auto": "x"}, {"auto": False}, {"targets": "x"}, {"targets": 5}, {"old": "x"}):
             self.assertEqual(save(**bad)[0], 400, bad)
         self.assertEqual(self.post("/api/wol")[1]["machines"], [])
-        save(auto=False, targets="9.9.9.9:4000, 192.168.5.0/24", ips="11.11.11.20, 10.88.88.5 11.11.11.20")
+        save(auto=False, targets="9.9.9.9:4000, 192.168.5.0/24")
         self.assertEqual(self.post("/api/wol-save", {"name": "NAS", "mac": OTHER})[0], 200)
         with mock.patch.object(wol, "shout") as shout:
             data = self.post("/api/wol-wake", {"mac": MAC})[1]
             self.assertEqual([c[0][1:] for c in shout.call_args_list], [("9.9.9.9", (4000,), ""), ("192.168.5.255", wol.PORTS, "")])
             self.sent.assert_not_called()
-            self.assertEqual(([p["to"] for p in data["entry"]["places"]], data["networks"], data["entry"]["ips"]), (["9.9.9.9:4000", "192.168.5.0/24"], [], ["11.11.11.20", "10.88.88.5"]))
+            self.assertEqual(([p["to"] for p in data["entry"]["places"]], data["networks"], [p["ping"] for p in data["entry"]["places"]]), (["9.9.9.9:4000", "192.168.5.0/24"], [], ["9.9.9.9", ""]))
             save(auto=True, targets="9.9.9.8")
             self.assertEqual([p["to"] for p in self.post("/api/wol-wake", {"mac": MAC})[1]["entry"]["places"]], ["192.168.1.255", "9.9.9.8"])  # Both with one click.
             save(auto=False, targets="9.9.9.8")
@@ -119,13 +136,18 @@ class WolTest(WebTest):
         config.update(wol=[{"name": "PC", "mac": MAC}], wol_targets=["9.9.9.9:9"])
         files.save(self.path, config)
         self.login()
-        whole = {"name": "PC", "mac": MAC, "auto": True, "targets": ["9.9.9.9:9"], "ips": []}
+        whole = {"name": "PC", "mac": MAC, "auto": True, "targets": ["9.9.9.9:9"]}
         self.assertEqual(self.post("/api/wol")[1]["machines"], [whole])
         self.post("/api/wol-save", {"name": "NAS", "mac": OTHER})
         config = files.load(self.path)
         self.assertEqual((config["wol"][1], config["wol"][0]["targets"], "wol_targets" in config), (whole, [], False))
         self.assertEqual(wol.checked([{"name": "PC", "mac": MAC}], "9.9.9.9:9"), [whole])
         self.assertEqual(wol.checked(config["wol"], "9.9.9.8"), config["wol"])
+        config["wol"] = [{"name": "PC", "mac": MAC, "auto": True, "targets": ["9.9.9.9:9"], "ips": ["11.11.11.20", "9.9.9.9"]}]  # 1.7.3
+        files.save(self.path, config)
+        whole["targets"].append("11.11.11.20")
+        self.assertEqual(self.post("/api/wol")[1]["machines"], [whole])
+        self.assertEqual(wol.checked(config["wol"]), [whole])
 
     def test_list_and_wake(self):
         for path in ("wol", "wol-save", "wol-remove", "wol-wake"):
@@ -181,8 +203,8 @@ class WolTest(WebTest):
     def test_backup(self):
         self.login()
         self.post("/api/wol-save", {"name": "PC", "mac": MAC})
-        self.assertEqual(wol.checked(files.load(self.path)["wol"]), [{"name": "PC", "mac": MAC, "auto": True, "targets": [], "ips": []}])
-        for bad in (None, {}, ["x"], [{"name": "PC"}], [{"name": "a\nb", "mac": MAC}], [{}] * 201, [{"name": "a", "mac": MAC, "targets": "x"}], [{"name": "a", "mac": MAC, "targets": [5]}], [{"name": "a", "mac": MAC, "ips": "x"}], [{"name": "a", "mac": MAC, "ips": ["x"]}]):
+        self.assertEqual(wol.checked(files.load(self.path)["wol"]), [{"name": "PC", "mac": MAC, "auto": True, "targets": []}])
+        for bad in (None, {}, ["x"], [{"name": "PC"}], [{"name": "a\nb", "mac": MAC}], [{}] * 201, [{"name": "a", "mac": MAC, "targets": "x"}], [{"name": "a", "mac": MAC, "targets": [5]}], [{"name": "a", "mac": MAC, "targets": [], "ips": "x"}], [{"name": "a", "mac": MAC, "targets": [], "ips": ["x"]}]):
             self.assertRaises(Refused, wol.checked, bad)
 
 
@@ -212,10 +234,14 @@ class WatchTest(unittest.TestCase):
 
     def again(self):
         self.more += 1
-        return [{"to": "11.11.11.63", "ip": "", "times": 1}, {"to": "a.net", "ip": "9.9.9.9", "times": 1}]
+        return self.sent()
 
-    def add(self, ips=("10.88.88.5", "11.11.11.20"), mac=MAC):
-        self.watch.add({"name": "PC", "mac": mac, "ips": list(ips)}, [{"to": "11.11.11.63", "ip": "", "times": 1}, {"to": "a.net", "ip": "", "times": 0}], self.again)
+    def sent(self):
+        return [{"to": "11.11.11.63", "ip": "", "times": 1}] + [{"to": ip, "ip": "", "times": 1, "ping": ip, "near": near} for ip, near in self.ips.items()]
+
+    def add(self, ips=None, mac=MAC):
+        self.ips = {"10.88.88.5": True, "11.11.11.20": True} if ips is None else ips
+        self.watch.add({"name": "PC", "mac": mac}, self.sent(), self.again)
         return self.watch.pending[-1]
 
     def round(self, after=5.0):
@@ -242,16 +268,39 @@ class WatchTest(unittest.TestCase):
         for _ in range(63):
             last = self.round()
         self.assertEqual((last["state"], self.more), ("silent", len(awake.AGAIN)))
-        self.assertEqual(last["places"], [{"to": "11.11.11.63", "ip": "", "times": 5}, {"to": "a.net", "ip": "9.9.9.9", "times": 4}])
+        self.assertEqual([p["times"] for p in last["places"]], [5, 5, 5])
         self.round()
         self.assertEqual(self.more, 4)
 
     def test_a_machine_that_cannot_be_asked(self):
-        self.add(())
+        self.add({})
         self.assertEqual(self.round()["state"], "blind")
         for _ in range(42):
             last = self.round()
         self.assertEqual((last["state"], self.more), ("unseen", 4))
+
+    def test_a_router_that_always_answers(self):
+        self.alive = {"9.9.9.9"}
+        self.add({"9.9.9.9": False, "11.11.11.20": True})
+        self.assertEqual(self.round()["state"], "waiting")
+        self.alive.add("11.11.11.20")
+        self.assertEqual((self.round()["state"], self.watch.items()[0]["ip"]), ("on", "11.11.11.20"))
+        self.add({"9.9.9.9": False})  # Nothing else to ask: sent a few times, and no wrong "on".
+        self.assertEqual((self.round()["state"], self.watch.items()[0]["router"]), ("blind", True))
+        for _ in range(42):
+            last = self.round()
+        self.assertEqual((last["state"], self.more), ("unseen", 4))
+        self.alive = set()
+        self.add({"9.9.9.9": False})
+        self.round()
+        self.alive = {"9.9.9.9"}  # Silent at first: this is the machine.
+        self.assertEqual(self.round()["state"], "on")
+        self.alive = {"9.9.9.8"}
+        self.add({"9.9.9.9": False})
+        self.round()
+        self.ips = {"9.9.9.8": False}  # The name has another address now.
+        self.watch.pending[0]["entry"]["places"][1]["ping"] = "9.9.9.8"
+        self.assertEqual(self.round()["state"], "blind")
 
     def test_history(self):
         first = self.add()

@@ -166,19 +166,27 @@ def lookup(name):
     return good[0]
 
 
-def send_to(address, items, own=()):
-    """To the places that the owner entered: [{"to", "ip", "times"}], times 0 where it failed. own: the addresses of this machine in its LANs."""
+def send_to(address, items, lans=(), alone=False):
+    """To the places that the owner entered: [{"to", "ip", "times", "ping", "near"}], times 0 where it failed.
+    ping: the IP to ask whether the machine is on, empty for a whole network. near: that is the machine itself; elsewhere it may be the router.
+    lans: the cards of this machine in its LANs. alone: nothing else goes into these LANs."""
     data, result = packet(mac(address)), []
     for item in items:
         host, _, port = item.partition(":")
-        place = {"to": item, "ip": "", "times": 0}
+        place, ports = {"to": item, "ip": "", "times": 0, "ping": "", "near": False}, (int(port),) if port else PORTS
         try:
             if re.fullmatch(r"[0-9./]+", host):
                 target = str(ipaddress.ip_network(host).broadcast_address)  # Of one IP: the IP itself.
             else:
                 target = place["ip"] = lookup(host)
-            for source in own if target == EVERYBODY and own else ("",):
-                shout(data, target, (int(port),) if port else PORTS, source)
+            ip = ipaddress.IPv4Address(target)
+            home = next((c for c in lans if ip in c.network), None)
+            if "/" not in host and not target.endswith(".255") and not (home and ip == home.network.broadcast_address):  # Never a broadcast address.
+                place.update(ping=target, near=bool(home) or ip.is_private)
+            for card in lans if target == EVERYBODY and lans else (None,):
+                shout(data, target, ports, str(card.ip) if card else "")
+            if home and alone and place["ping"]:  # Nobody finds the IP of a machine that is off: its whole LAN has to hear it.
+                shout(data, str(home.network.broadcast_address), ports, str(home.ip))
             place["times"] = 1
         except (OSError, ValueError) as exc:
             log.warning("Không gửi được WOL tới %s: %s", item, exc)
@@ -198,33 +206,20 @@ def obey(answer, network):
             log.warning("Không gửi được WOL: %s", exc)
 
 
-def asked(text):
-    """The IPs of a machine that are pinged, as a clean list."""
-    wrong, found = Refused(400, "IP của máy không đúng, ví dụ đúng: 192.168.1.20, 192.168.1.21. Tối đa %d IP" % MOST_TARGETS), []
-    if not isinstance(text, str) or len(text) > 500:
-        raise wrong
-    for item in text.replace(",", " ").split():
-        try:
-            ip = ipaddress.IPv4Address(item)
-        except ValueError:
-            raise wrong
-        if not usable(ip):
-            raise wrong
-        if str(ip) not in found:
-            found.append(str(ip))
-    if len(found) > MOST_TARGETS:
-        raise wrong
-    return found
-
-
-def machine(name, address, auto=True, places="", ips=""):
-    """One of the list. auto: into the LANs of the gateway and of the clients; places: what the owner entered; ips: to see whether it is on."""
+def machine(name, address, auto=True, places=""):
+    """One of the list. auto: into the LANs of the gateway and of the clients; places: what the owner entered, which is pinged too."""
     if type(auto) is not bool:
         raise Refused(400, "invalid auto")
     places = targets(places)
     if not auto and not places:
-        raise Refused(400, "Hãy chọn IP tự nhận hoặc nhập ít nhất một IP để gửi")
-    return {"name": clean_name(name), "mac": mac(address), "auto": auto, "targets": places, "ips": asked(ips)}
+        raise Refused(400, "Hãy chọn IP tự nhận hoặc nhập IP máy muốn bật")
+    return {"name": clean_name(name), "mac": mac(address), "auto": auto, "targets": places}
+
+
+def joined(places, ips):
+    """1.7.3 had the IPs to ping apart from the places."""
+    known = [p.partition(":")[0] for p in places]
+    return (places + [ip for ip in ips if ip not in known])[:MOST_TARGETS]
 
 
 def checked(items, common=""):
@@ -239,7 +234,7 @@ def checked(items, common=""):
         places, ips = item.get("targets", []), item.get("ips", [])
         if not all(isinstance(part, list) and all(isinstance(p, str) for p in part) for part in (places, ips)):
             raise bad
-        new = machine(item.get("name"), item.get("mac"), item.get("auto", True), " ".join(places) if "targets" in item else common, " ".join(ips))
+        new = machine(item.get("name"), item.get("mac"), item.get("auto", True), " ".join(joined(places, ips)) if "targets" in item else common)
         found[new["mac"]] = new
     return list(found.values())
 
@@ -264,8 +259,8 @@ class Wol:
 
     @staticmethod
     def complete(config):
-        """Machines from before 1.7.3 have only a name and an address."""
-        return [dict({"auto": True, "targets": config.get("wol_targets", []), "ips": []}, **m) for m in config.get("wol", [])]
+        """Machines of earlier versions in the form of today."""
+        return [{"name": m["name"], "mac": m["mac"], "auto": m.get("auto", True), "targets": joined(m.get("targets", config.get("wol_targets", [])), m.get("ips", []))} for m in config.get("wol", [])]
 
     def lans(self):
         try:
@@ -289,9 +284,9 @@ class Wol:
             files.save(self.app.config_path, config)
         return {"machines": config["wol"]}
 
-    def save(self, name, address, auto=True, places="", ips="", old=None):
+    def save(self, name, address, auto=True, places="", old=None):
         """A new machine, or a changed one: the one with this MAC address, or with `old` when the address itself changes."""
-        new = machine(name, address, auto, places, ips)
+        new = machine(name, address, auto, places)
         gone = {new["mac"]} | ({mac(old)} if old else set())
 
         def work(items):
@@ -321,7 +316,7 @@ class Wol:
         return {"networks": [p["to"] for p in done if p.get("lan")], "clients": [p["to"] for p in done if p.get("client")], "entry": entry}
 
     def fire(self, found):
-        """Once to every place of a machine: [{"to", "ip", "times", perhaps "lan" or "client"}]."""
+        """Once to every place of a machine: [{"to", "ip", "times", "lan" or "client" or as in send_to}]."""
         address, places = found["mac"], []
         if found["auto"]:
             try:
@@ -335,7 +330,7 @@ class Wol:
                     self.number += 1
                     self.jobs = [j for j in self.jobs if now - j[0] < KEEP_SECONDS] + [(now, self.number, address)]
             places += [{"to": name, "ip": "", "times": 1, "client": True} for name in clients]
-        return places + send_to(address, found["targets"], [str(c.ip) for c in self.lans()])
+        return places + send_to(address, found["targets"], self.lans(), not found["auto"])
 
     def take(self, name):
         """For a client that asks: every request once."""

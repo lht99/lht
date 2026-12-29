@@ -1,6 +1,6 @@
 """Whether a machine came up after Wake-on-LAN, and the list of what was sent.
 
-The gateway pings the IPs that the owner entered for five minutes. While none of them answers, the packet is sent again:
+The gateway pings the IPs that it sent the packet to for five minutes. While none of them answers, the packet is sent again:
 a few times and far apart, never as a flood.
 """
 import copy
@@ -84,13 +84,13 @@ class Watch:
     def add(self, machine, places, again):
         """again: sends once more and says where."""
         entry = {"id": max([e.get("id", 0) for e in self.history], default=0) + 1, "at": int(time.time()), "name": machine["name"], "mac": machine["mac"],
-                 "places": places, "state": "waiting" if machine["ips"] else "blind", "ips": machine["ips"], "ip": "", "seconds": 0}
+                 "places": places, "state": "waiting" if any(p.get("ping") for p in places) else "blind", "router": False, "ip": "", "seconds": 0}
         with self.lock:
             for job in [j for j in self.pending if j["entry"]["mac"] == entry["mac"]]:
                 self.finish(job, "again")
             self.history = (self.history + [entry])[-KEPT:]
             files.save(self.path, self.history)
-            self.pending.append({"entry": entry, "start": time.monotonic(), "first": True, "again": again, "due": list(AGAIN)})
+            self.pending.append({"entry": entry, "start": time.monotonic(), "first": True, "asked": set(), "router": set(), "again": again, "due": list(AGAIN)})
             if not self.running:
                 self.running = True
                 threading.Thread(target=self.run, daemon=True).start()
@@ -130,16 +130,23 @@ class Watch:
             for place in places:
                 old = known.get(place["to"])
                 if old:
-                    old.update(times=old["times"] + place["times"], ip=place["ip"] or old["ip"])
+                    old.update(times=old["times"] + place["times"], ip=place["ip"] or old["ip"], ping=place.get("ping") or old.get("ping", ""), near=place.get("near", False))
                 else:
                     job["entry"]["places"].append(place)
             files.save(self.path, self.history)
 
     def look(self, jobs):
-        """One round for all that wait."""
-        alive = ping({ip for job in jobs for ip in job["entry"]["ips"]})
-        for job in jobs:
-            answered = [ip for ip in job["entry"]["ips"] if ip in alive]
+        """One round for all that wait: exactly the IPs that the packet went to."""
+        asked = [{p["ping"]: p["near"] for p in job["entry"]["places"] if p.get("ping")} for job in jobs]
+        alive = ping({ip for ips in asked for ip in ips})
+        for job, ips in zip(jobs, asked):
+            for ip in ips:
+                if ip in alive and not ips[ip] and ip not in job["asked"]:  # The router there answers, on or off.
+                    job["router"].add(ip)
+            job["asked"].update(ips)
+            answered = [ip for ip in ips if ip in alive and ip not in job["router"]]
             if answered:  # Nothing starts within the first seconds.
                 self.finish(job, "already" if job["first"] else "on", answered[0])
+            elif ips and not set(ips) - job["router"]:
+                job["entry"].update(state="blind", router=True)
             job["first"] = False

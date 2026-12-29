@@ -54,14 +54,11 @@ Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc th�
 
 ## Mới trong bản này
 
-Bật máy từ xa (WOL) dễ dùng hơn:
+**Bật máy từ xa (WOL) chỉ cần nhập IP một lần:** hai ô IP được gộp thành **IP máy muốn bật**. Gateway gửi lệnh tới đó, rồi ping đúng IP đó để báo máy đã bật.
 
-- **Báo máy đã bật:** nhập IP của máy, gateway ping trong 5 phút, tự gửi lại tối đa 4 lần và dừng ngay khi máy phản hồi.
-- **Nơi gửi gắn với từng máy:** IP tự nhận, IP WAN hoặc tên miền DDNS nằm chung một chỗ. Bấm **Bật** một lần là gửi tới tất cả.
-- **Nút Sửa** cho từng máy: tên, MAC, nơi gửi, IP để ping.
-- **Lịch sử gửi lệnh:** đã gửi tới đâu, mấy lần, kết quả thế nào.
-- **Tắt được lời nhắc bật OTP** ở Tổng quan nếu bạn không dùng.
-- Không còn gửi vào mạng ảo của Docker trên Synology.
+- Ô tick **IP tự nhận** vẫn gửi vào cả mạng LAN của gateway.
+- IP đã nhập ở bản 1.7.3 được tự gộp, không cần nhập lại.
+- Không báo nhầm "Đã bật" khi dùng IP WAN mà router tự trả lời ping.
 
 Máy, khóa và link cũ không đổi. Client đã cài không cần cập nhật.
 

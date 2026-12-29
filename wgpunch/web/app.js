@@ -763,13 +763,14 @@ const WAKE_SECONDS = 300, WAKE_TIMES = 5;  // As in awake.py.
 
 function wakeResult(h, at) {
   const time = `Lần gửi ${Math.max(1, ...h.places.map((p) => p.times))}/${WAKE_TIMES}`;
+  const unsure = h.router ? "Router ở đó tự trả lời ping nên không biết được máy đã bật chưa." : "Chưa nhập IP máy nên không ping được.";
   const ip = h.ip ? ` (${h.ip})` : "";
-  return { waiting: [`${time}, đang ping ${(h.ips || []).join(", ")} và tự gửi lại nếu chưa lên. Còn khoảng ${Math.max(1, Math.ceil((WAKE_SECONDS - (at - h.at)) / 60))} phút.`, "muted"],
-    blind: [`${time}. Chưa nhập IP của máy nên không ping được.`, "muted"],
+  return { waiting: [`${time}, đang ping ${h.places.map((p) => p.ping).filter(Boolean).join(", ")} và tự gửi lại nếu chưa lên. Còn khoảng ${Math.max(1, Math.ceil((WAKE_SECONDS - (at - h.at)) / 60))} phút.`, "muted"],
+    blind: [`${time}. ${unsure}`, "muted"],
     on: [`Đã bật${ip}, phản hồi sau ${span(h.seconds)}.`, "on"],
     already: [`Máy đang bật sẵn${ip}.`, "on"],
     silent: ["Không thấy phản hồi trong 5 phút. Máy chưa bật, hoặc chặn ping.", "warning"],
-    unseen: ["Đã gửi xong. Muốn biết máy đã bật chưa: bấm Sửa, nhập IP của máy.", "muted"],
+    unseen: [`Đã gửi xong. ${unsure}`, "muted"],
     again: ["Đã bấm Bật lần nữa sau đó.", "muted"],
     unknown: ["Gateway khởi động lại nên không kiểm tra tiếp được.", "muted"] }[h.state] || ["", "muted"];
 }
@@ -779,7 +780,7 @@ const wakePlaces = (h) => "Đã gửi: " + h.places.map((p) => `${p.client ? "m�
 function drawWol(r) {
   wolMachines = r.machines;
   const lan = r.networks.join(", ");
-  $("wolLan").textContent = `IP tự nhận: ${lan || "gateway không ở trong mạng LAN nào"}, và mạng của các client đang kết nối`;
+  $("wolLan").textContent = `IP tự nhận: ${lan || "gateway không ở trong mạng LAN nào"} (cả mạng LAN) và mạng của các client đang kết nối`;
   for (const h of r.history) {  // Told on whatever page the admin is by now.
     if (h.state === "waiting" || h.state === "blind") waking.add(h.id);
     else if (waking.delete(h.id) && h.state !== "again") toast(`${h.name}: ${wakeResult(h, r.now)[0]}`, h.state === "silent");
@@ -818,7 +819,7 @@ function editWol(m) {  // Without a machine: a new one.
   wolEdited = m?.mac || "";
   $("wolForm").reset(); delete $("wolForm").dataset.dirty; $("wolForm").querySelector(".note").textContent = "";
   $("wolTitle").textContent = m ? `Sửa ${m.name}` : "Thêm máy";
-  if (m) { $("wolName").value = m.name; $("wolMac").value = m.mac; $("wolAuto").checked = m.auto; $("wolTargets").value = m.targets.join(", "); $("wolIps").value = m.ips.join(", "); }
+  if (m) { $("wolName").value = m.name; $("wolMac").value = m.mac; $("wolAuto").checked = m.auto; $("wolTargets").value = m.targets.join(", "); }
   $("wolEdit").hidden = false; $("wolEdit").scrollIntoView({ block: "nearest" }); $("wolName").focus({ preventScroll: true });
 }
 function closeWol() { wolEdited = ""; $("wolForm").reset(); delete $("wolForm").dataset.dirty; $("wolEdit").hidden = true; }
@@ -827,7 +828,7 @@ $("wolCancel").onclick = closeWol;
 
 $("wolForm").onsubmit = (event) => submit(event, async () => {
   const name = $("wolName").value.trim();
-  await call("wol-save", { name, mac: $("wolMac").value, auto: $("wolAuto").checked, targets: $("wolTargets").value, ips: $("wolIps").value, ...(wolEdited && { old: wolEdited }) });
+  await call("wol-save", { name, mac: $("wolMac").value, auto: $("wolAuto").checked, targets: $("wolTargets").value, ...(wolEdited && { old: wolEdited }) });
   closeWol(); await loadWol(); toast(`Đã lưu ${name}.`);
   return "";
 });

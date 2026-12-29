@@ -679,7 +679,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual((config["endpoint"], config["url"], config["restored"]), ("9.9.9.9:51888", URL, True))
         self.assertIn("admin_password", config)
         self.assertTrue(config["clients_apart"])
-        self.assertEqual(config["wol"], [{"name": "PC", "mac": "00:11:32:AA:BB:CC", "auto": True, "targets": ["9.9.9.9:9"], "ips": []}])
+        self.assertEqual(config["wol"], [{"name": "PC", "mac": "00:11:32:AA:BB:CC", "auto": True, "targets": ["9.9.9.9:9"]}])
         self.assertEqual(config["public_key"], base64.b64encode(hashlib.sha256((key("P") + "\n").encode()).digest()).decode())
         text = self.text()
         self.assertNotIn("PostUp", text)

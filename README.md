@@ -107,15 +107,15 @@ Trang cho biết IP public đã đổi so với lần trước hay chưa; IP tro
 Không cần bật VPN trước, chỉ cần đăng nhập trang quản trị.
 
 1. Mở **Bật máy** → **Thêm máy**, nhập tên và địa chỉ MAC.
-2. Chọn nơi gửi lệnh cho máy đó. **IP tự nhận** là mạng LAN của gateway, đủ cho đa số trường hợp. Có thể nhập thêm IP WAN, tên miền DDNS hoặc mạng khác.
-3. Nhập IP của máy (một hoặc nhiều) nếu muốn trang báo máy đã bật.
-4. Bấm **Bật**: lệnh được gửi tới tất cả nơi đã chọn.
+2. Để nguyên ô tick **IP tự nhận**: lệnh được gửi vào mạng LAN của gateway.
+3. Nhập **IP máy muốn bật**, ví dụ `192.168.1.20`. Nhập được cả IP WAN và tên miền DDNS.
+4. Bấm **Bật**: lệnh được gửi tới cả hai, rồi gateway ping đúng IP bạn nhập.
 
-Có IP của máy thì gateway ping trong 5 phút, tự gửi lại tối đa 4 lần, báo **Đã bật** và ngừng ngay khi một IP phản hồi. Windows thường chặn ping, phải cho phép trong tường lửa.
+Gateway ping trong 5 phút, tự gửi lại tối đa 4 lần, báo **Đã bật** và ngừng ngay khi có phản hồi. Để trống IP thì vẫn gửi vào LAN, nhưng không báo được. Windows thường chặn ping, phải cho phép trong tường lửa.
 Trang giữ lịch sử 50 lần gửi gần nhất: gửi tới đâu, mấy lần, kết quả thế nào.
 
 - **Gateway là VPS:** cần một client cài bằng lệnh, gói `.zip` hoặc Docker (từ bản 1.6.0) đang kết nối trong mạng của máy cần bật. Client đó tự gửi lệnh vào LAN của nó.
-- **Gửi qua IP WAN hoặc DDNS:** router ở đó phải chuyển port UDP (thường là 9) vào LAN.
+- **Gửi qua IP WAN hoặc DDNS:** router ở đó phải chuyển port UDP (thường là 9) vào LAN. Router thường tự trả lời ping, khi đó trang không biết được máy đã bật.
 
 ## Nâng cấp
 

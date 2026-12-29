@@ -113,7 +113,7 @@ until_ok 40 grep -qx 192.168.1.2 "$W/wol-cli"
 step "Wake-on-LAN: a ping tells when the machine is on; until then it is sent again"
 last() { ask /api/wol '{}' | python3 -c 'import json,sys; h = json.load(sys.stdin)["history"][0]; print(h["state"], max(p["times"] for p in h["places"]))'; }
 state_is() { [[ "$(last)" = "$1"* ]]; }
-ask /api/wol-save "{\"name\":\"PC\",\"mac\":\"$MAC\",\"ips\":\"10.0.0.77, 11.11.11.1\",\"auto\":false,\"targets\":\"255.255.255.255\"}"; echo
+ask /api/wol-save "{\"name\":\"PC\",\"mac\":\"$MAC\",\"auto\":false,\"targets\":\"255.255.255.255, 11.11.11.1, 10.0.0.77\"}"; echo
 ask /api/wol-wake "{\"mac\":\"$MAC\"}" >/dev/null
 until_ok 15 state_is "already 1"
 listen natg 255.255.255.255 wol-all; until_ok 10 test -e "$W/wol-all.ready"
