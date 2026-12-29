@@ -1,9 +1,14 @@
 # LHTunnel
 
-**VPN WireGuard tự dựng, chạy bằng một container Docker, trong đa số trường hợp không cần mở port trên router.**
+[![Bản mới nhất](https://img.shields.io/github/v/release/lht99/lhtpunch?label=b%E1%BA%A3n)](https://github.com/lht99/lhtpunch/releases) [![Docker Hub](https://img.shields.io/docker/pulls/lht99/lhtpunch)](https://hub.docker.com/r/lht99/lhtpunch)
+
+**VPN WireGuard của riêng bạn, chạy bằng một container Docker. Đa số trường hợp không cần mở port trên router.**
+
+Vào mạng nhà từ xa hoặc ra Internet qua VPS của bạn. Mọi việc làm trên trang quản trị tiếng Việt.
 
 - **Điện thoại** quét mã QR. **Windows, VPS, NAS, Linux** dán một lệnh.
 - **Trang quản trị trên web:** xem máy nào cần chú ý, thêm máy, đặt hạn dùng và dung lượng, khóa máy, chia sẻ, sao lưu.
+- **Biết IP public đã đổi hay chưa:** punch xong, trang hiện IP cũ → IP mới.
 - **Bật máy từ xa (WOL)** cho máy trong mạng LAN.
 - **Đi thẳng:** Cloudflare Tunnel chỉ giúp hai bên biết địa chỉ của nhau, dữ liệu VPN không qua Cloudflare.
 
@@ -83,6 +88,20 @@ Trên trang quản trị, bấm **Thêm máy**:
 
 Khi cài trên VPS, mọi kết nối của máy sẽ đi qua gateway và SSH bằng IP public sẽ mất. Chỉ cài khi còn cách vào khác.
 
+Xem lại QR, file `.conf` hoặc link punch: **Client** → bấm tên máy → **Kết nối**. QR chỉ hiện khi bấm, vì nó chứa khóa bí mật.
+
+## Kết nối bằng link punch
+
+Dành cho điện thoại và máy dùng ứng dụng WireGuard. Máy cài bằng lệnh, gói `.zip` hoặc Docker thì bỏ qua phần này.
+
+1. **Tắt WireGuard** nếu đang bật.
+2. Mở link punch **trên chính máy cần kết nối**, chờ dòng **Bật WireGuard được rồi**.
+3. Bật tunnel trong ứng dụng WireGuard **trong vòng 90 giây**.
+4. Quay lại trang, thấy **Đã kết nối** là xong.
+
+Trang cho biết IP public đã đổi so với lần trước hay chưa; IP trong VPN thì không đổi. Lịch sử này chỉ lưu trong trình duyệt đó, tab ẩn danh không có.
+Đổi giữa Wi-Fi và 4G, hoặc mất kết nối: làm lại từ bước 1.
+
 ## Bật máy từ xa (WOL)
 
 Mở **Bật máy**, thêm tên và địa chỉ MAC của máy, rồi bấm **Bật**. Không cần bật VPN trước.
@@ -98,12 +117,13 @@ Portainer: mở stack → **Update the stack**, bật **Re-pull image**. Dòng l
 cd /opt/lht && sudo docker compose pull && sudo docker compose up -d
 ```
 
-Máy, khóa và cấu hình được giữ nguyên. **Bản cài trước 1.5.1:** giữ nguyên dòng `volumes` đang có trong stack, đổi là container không thấy dữ liệu cũ.
+Máy, khóa và cấu hình được giữ nguyên. Xem số phiên bản đang chạy ở trang **Tổng quan** (từ bản 1.7.1). **Bản cài trước 1.5.1:** giữ nguyên dòng `volumes` đang có trong stack, đổi là container không thấy dữ liệu cũ.
 
 ## Không kết nối được?
 
 - **Điện thoại báo chưa kết nối:** tắt WireGuard, mở link punch, chờ báo được rồi mới bật lại. Mạng 4G hay đổi port, hãy thử Wi-Fi.
 - **Vẫn không được:** mở UDP 51888 trên router, trỏ về gateway.
+- **Trang báo IP đang thấy là của gateway:** thiết bị đang đi qua VPN, hoặc ở cùng mạng với gateway. Muốn punch lại thì tắt WireGuard trước.
 - **Quên mật khẩu:** thêm `RESET_PASSWORD: "1"` vào `environment`, deploy lại rồi lấy mã mới trong Logs.
 
 ## Bảo mật
