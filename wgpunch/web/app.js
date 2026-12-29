@@ -758,6 +758,7 @@ function drawWol(machines) {
     on.onclick = run(on, async () => {
       const r = await call("wol-wake", { mac: m.mac });
       return [r.networks.length ? `Đã gửi vào mạng LAN của gateway (${r.networks.join(", ")}).` : "Gateway không ở trong mạng LAN.",
+        r.targets.length ? `Đã gửi tới ${r.targets.join(", ")}.` : "",
         r.clients.length ? `Mạng của ${r.clients.join(", ")}: gửi trong 20 giây.` : "", "Máy cần khoảng một phút để khởi động."].filter(Boolean).join(" ");
     });
     off.onclick = run(off, async () => {
@@ -771,8 +772,19 @@ function drawWol(machines) {
 }
 
 async function loadWol() {
-  try { drawWol((await call("wol")).machines); } catch (e) { $("problem").textContent = e.message; }
+  try {
+    const r = await call("wol");
+    drawWol(r.machines);
+    $("wolLan").textContent = r.networks.length ? `Mạng LAN của gateway: ${r.networks.join(", ")} (tự nhận).` : "Gateway không ở trong mạng LAN nào.";
+    if (!$("wolPlaces").dataset.dirty) $("wolTargets").value = r.targets.join(", ");
+  } catch (e) { $("problem").textContent = e.message; }
 }
+
+$("wolPlaces").onsubmit = (event) => submit(event, async () => {
+  const r = await call("wol-targets", { targets: $("wolTargets").value });
+  $("wolTargets").value = r.targets.join(", ");
+  return r.targets.length ? "Đã lưu. Lần bật sau sẽ gửi thêm tới các nơi này." : "Đã lưu, chỉ gửi vào mạng LAN.";
+});
 
 $("wolForm").onsubmit = (event) => submit(event, async () => {
   const name = $("wolName").value.trim();

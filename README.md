@@ -106,6 +106,8 @@ Trang cho biết IP public đã đổi so với lần trước hay chưa; IP tro
 
 Mở **Bật máy**, thêm tên và địa chỉ MAC của máy, rồi bấm **Bật**. Không cần bật VPN trước.
 
+Mở **Bật máy**, xem dòng **Mạng LAN của gateway** để biết lệnh sẽ đi vào đâu (từ bản 1.7.2). Cần gửi thêm tới IP WAN hoặc mạng khác thì nhập ở **Nơi gửi lệnh**.
+
 Lệnh được gửi vào mạng LAN của gateway và của mọi client đang kết nối cài bằng lệnh, gói `.zip` hoặc Docker. Gateway là VPS thì cần một client như vậy
 (từ bản 1.6.0) trong mạng của máy cần bật.
 

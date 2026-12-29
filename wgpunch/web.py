@@ -553,7 +553,9 @@ class Web:
         if path == "/api/settings":
             return self.save_settings(data) if data else self.settings()
         if path == "/api/wol":
-            return {"machines": self.app.wol.items()}
+            return self.app.wol.places()
+        if path == "/api/wol-targets":
+            return self.app.wol.save_targets(data.get("targets"))
         if path == "/api/wol-save":
             return self.app.wol.save(data.get("name"), data.get("mac"))
         if path == "/api/wol-remove":

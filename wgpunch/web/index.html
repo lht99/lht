@@ -145,8 +145,19 @@
   <div data-view="wol" hidden>
     <h1>Bật máy từ xa (WOL)</h1>
     <section>
-      <p class="muted">Bấm Bật: lệnh được gửi vào toàn mạng LAN của gateway và của mọi client cài chương trình LHTunnel đang kết nối.</p>
+      <p class="muted">Bấm Bật: lệnh được gửi vào mạng LAN của gateway, của mọi client cài chương trình LHTunnel đang kết nối, và những nơi bạn nhập ở mục Nơi gửi lệnh.</p>
       <ul id="wolList"></ul>
+    </section>
+    <section>
+      <h2>Nơi gửi lệnh</h2>
+      <p id="wolLan"></p>
+      <form id="wolPlaces">
+        <label for="wolTargets">Gửi thêm tới IP WAN hoặc mạng khác (tùy chọn)</label>
+        <input id="wolTargets" maxlength="500" placeholder="vd: 113.20.10.5:9, 192.168.5.0/24" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <p class="muted">IP WAN: router ở đó phải chuyển port UDP này (thường là 9) tới địa chỉ broadcast của LAN. Mạng LAN: nhập dạng 192.168.5.0/24, không nhập IP của máy đang tắt. Để trống nếu chỉ cần LAN của gateway.</p>
+        <button>Lưu nơi gửi</button>
+        <p class="note" role="status"></p>
+      </form>
     </section>
     <section>
       <h2>Thêm máy vào danh sách</h2>

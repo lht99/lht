@@ -658,13 +658,13 @@ class WebTest(unittest.TestCase):
         with open(self.conf, "w") as handle:
             handle.write("[Interface]\nAddress = 10.1.1.1/24\nListenPort = 1234\nPrivateKey = %s\n" % key("Z"))
         kept = self.text()
-        data["wol"] = [{"name": "PC", "mac": "00:11:32:AA:BB:CC"}]
+        data["wol"], data["wol_targets"] = [{"name": "PC", "mac": "00:11:32:AA:BB:CC"}], ["9.9.9.9:9"]
 
         def broken(change):
             copy = json.loads(json.dumps(data))
             change(copy)
             return copy
-        for change in (lambda d: d.update(format="x"), lambda d: d.update(apart=1), lambda d: d.update(wol=[{"name": "x", "mac": "x"}]), lambda d: d["server"].update(address="10.1.1.1/24\nPostUp = x"), lambda d: d["server"].update(private_key="x"),
+        for change in (lambda d: d.update(format="x"), lambda d: d.update(apart=1), lambda d: d.update(wol=[{"name": "x", "mac": "x"}]), lambda d: d.update(wol_targets=["x"]), lambda d: d.update(wol_targets=5), lambda d: d["server"].update(address="10.1.1.1/24\nPostUp = x"), lambda d: d["server"].update(private_key="x"),
                        lambda d: d["server"].update(port=0), lambda d: d["clients"].update({"a\nPostUp = x": d["clients"]["phone"]}),
                        lambda d: d["clients"]["phone"].update(allowed="10.88.88.3/32\nPostUp = x"), lambda d: d["clients"]["phone"].update(public_key=NEW + "\n"),
                        lambda d: d["clients"]["phone"].update(public_key=KEY), lambda d: d["clients"]["phone"].update(dns="x\ny", internet=True),
@@ -679,7 +679,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual((config["endpoint"], config["url"], config["restored"]), ("9.9.9.9:51888", URL, True))
         self.assertIn("admin_password", config)
         self.assertTrue(config["clients_apart"])
-        self.assertEqual(config["wol"], data["wol"])
+        self.assertEqual((config["wol"], config["wol_targets"]), (data["wol"], ["9.9.9.9:9"]))
         self.assertEqual(config["public_key"], base64.b64encode(hashlib.sha256((key("P") + "\n").encode()).digest()).decode())
         text = self.text()
         self.assertNotIn("PostUp", text)

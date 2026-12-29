@@ -98,12 +98,15 @@ listen() {
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(45); s.bind((sys.argv[1], 9)); open(sys.argv[2] + ".ready", "w").close()
 data, source = s.recvfrom(500); assert data == b"\xff" * 6 + bytes.fromhex("001132aabbcc") * 16, data; open(sys.argv[2], "w").write(source[0])' "$2" "$W/$3" &
 }
+join gw eth1 11.11.11.12/24 natg lan2 11.11.11.1/24  # A LAN with addresses of the Internet.
+listen natg 11.11.11.255 wol-gw2; until_ok 10 test -e "$W/wol-gw2.ready"
 listen natg 10.0.0.255 wol-gw; listen natc 192.168.1.255 wol-cli
 until_ok 10 test -e "$W/wol-gw.ready"; until_ok 10 test -e "$W/wol-cli.ready"
 ask /api/wol-save "{\"name\":\"PC\",\"mac\":\"$MAC\"}"; echo
 ask /api/wol-wake "{\"mac\":\"$MAC\"}" | tee "$W/wol"; echo
-[ "$(get networks < "$W/wol")" = "['10.0.0.255']" ] && [ "$(get clients < "$W/wol")" = "['ci']" ]
+[ "$(get networks < "$W/wol")" = "['10.0.0.255', '11.11.11.255']" ] && [ "$(get clients < "$W/wol")" = "['ci']" ]
 until_ok 5 grep -qx 10.0.0.2 "$W/wol-gw"
+until_ok 5 grep -qx 11.11.11.12 "$W/wol-gw2"
 until_ok 40 grep -qx 192.168.1.2 "$W/wol-cli"
 
 step "Two clients behind their own NATs reach each other directly"

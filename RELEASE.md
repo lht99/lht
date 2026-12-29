@@ -54,13 +54,11 @@ Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc th�
 
 ## Mới trong bản này
 
-- **Biết IP public đã đổi hay chưa:** punch xong thấy IP cũ → IP mới. Lần sau mở trang punch là thấy ngay IP và giờ của lần trước. Lịch sử chỉ nằm trong trình duyệt của bạn.
-- **Tab Punch nhớ máy vừa dùng** và kiểm tra IP hiện tại khi bạn quay lại, không tự punch.
-- **QR chỉ hiện khi bấm.** Mã punch cũng không còn gửi kèm danh sách máy, chỉ lấy khi bấm Chép link punch.
-- **Sửa lỗi:** đổi mã punch rồi bấm Punch lại không còn dùng mã cũ.
-- **Hiện số phiên bản** ở Tổng quan và Cài đặt.
-- Danh sách máy không còn nhấp nháy hay mất phần chữ đang chọn mỗi 5 giây.
+**Sửa lỗi bật máy từ xa (WOL):** mạng LAN dùng dải IP lạ như `11.11.11.x` trước đây bị bỏ qua. Giờ lệnh được gửi đúng vào LAN của NAS.
 
-Máy, khóa và link cũ không đổi. Client đã cài không cần cập nhật.
+- Trang **Bật máy** hiện sẵn mạng LAN mà gateway sẽ gửi vào.
+- Thêm ô **Nơi gửi lệnh**: nhập IP WAN hoặc mạng khác nếu cần gửi thêm.
+
+Máy, khóa và link cũ không đổi. Client chỉ cần cập nhật nếu nằm trong mạng LAN có dải IP lạ như trên.
 
 Hướng dẫn đầy đủ: [README](https://github.com/lht99/lhtpunch#readme)
