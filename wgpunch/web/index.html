@@ -124,10 +124,17 @@
       <h2 id="punchName"></h2>
       <p id="punchState" class="status" role="status"></p>
       <p id="punchNote"></p>
+      <div id="punchFacts"></div>
       <div id="punchDone" class="buttons" hidden>
         <button id="punchAgain" type="button">Punch lại</button>
         <button id="punchBack" type="button" class="plain">Quay về Client</button>
       </div>
+    </section>
+    <section id="punchCard" hidden>
+      <h2 id="punchCardName"></h2>
+      <p id="punchCardState" class="status" role="status"></p>
+      <div id="punchCardFacts"></div>
+      <div class="buttons"><button id="punchCardGo" type="button">Punch</button><button id="punchCardLook" type="button" class="plain">Kiểm tra lại IP</button></div>
     </section>
     <section id="punchChoose">
       <h2>Punch cho máy nào?</h2>
@@ -264,7 +271,7 @@
         <p class="muted">Không cần mở port web của trang này: Cloudflare Tunnel gọi từ trong NAS. Muốn 4G ổn định, mở thêm port UDP ở trên trên router, trỏ về IP LAN của NAS.</p>
       </details>
     </section>
-    <section><button id="logout" class="plain">Đăng xuất</button></section>
+    <section><button id="logout" class="plain">Đăng xuất</button> <span id="version" class="muted"></span></section>
   </div>
 </main>
 <dialog id="machine" aria-labelledby="machineName">

@@ -54,13 +54,12 @@ Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc th�
 
 ## Mới trong bản này
 
-Trang quản trị được làm lại, dễ dùng hơn trên điện thoại:
-
-- **Tổng quan:** số máy đang nối, dung lượng, OTP, và mục **Cần chú ý** gom máy sắp hết hạn, gần hết dung lượng, mất kết nối lâu.
-- **Client:** tìm theo tên hoặc IP, lọc nhanh, máy cần xử lý nằm trên cùng. Bấm một máy để mở hộp thoại; QR chỉ hiện trong tab **Kết nối**.
-- **Punch ngay trong trang:** đếm ngược 90 giây và báo khi đã kết nối. Vẫn chép được link để gửi sang máy khác.
-- **Thêm máy 2 bước**, hạn dùng và dung lượng nằm trong Tùy chọn.
-- Trước khi xóa máy hoặc đổi khóa, trang nói rõ hậu quả. Trang không tự làm mới khi bạn đang sửa.
+- **Biết IP public đã đổi hay chưa:** punch xong thấy IP cũ → IP mới. Lần sau mở trang punch là thấy ngay IP và giờ của lần trước. Lịch sử chỉ nằm trong trình duyệt của bạn.
+- **Tab Punch nhớ máy vừa dùng** và kiểm tra IP hiện tại khi bạn quay lại, không tự punch.
+- **QR chỉ hiện khi bấm.** Mã punch cũng không còn gửi kèm danh sách máy, chỉ lấy khi bấm Chép link punch.
+- **Sửa lỗi:** đổi mã punch rồi bấm Punch lại không còn dùng mã cũ.
+- **Hiện số phiên bản** ở Tổng quan và Cài đặt.
+- Danh sách máy không còn nhấp nháy hay mất phần chữ đang chọn mỗi 5 giây.
 
 Máy, khóa và link cũ không đổi. Client đã cài không cần cập nhật.
 

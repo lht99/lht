@@ -406,16 +406,19 @@ class WebTest(unittest.TestCase):
         time.sleep(0.2)
         self.wg.after, self.wg.endpoints[:] = None, []
         self.cookie = "x=y; " + response.headers["Set-Cookie"].split(";")[0]
-        self.assertEqual(self.post("/phone", {"name": "Laptop"}), (200, {"name": "laptop", "ip": "8.8.4.4", "alive": False, "connected": False}))
+        self.assertEqual(self.post("/phone", {"name": "Laptop"}), (200, {"name": "laptop", "ip": "8.8.4.4", "alive": False, "connected": False, "vpn": "10.88.88.2", "via_gateway": False}))
         deadline = time.time() + 3
         while not self.wg.endpoints and time.time() < deadline:
             time.sleep(0.01)
         self.assertEqual(self.wg.endpoints, [(KEY, "8.8.4.4:51821")])
         time.sleep(0.1)
         now.update(rx=500, handshake=int(time.time()), endpoint="8.8.4.4:51821")
-        self.assertEqual(self.post("/phone", {"name": "laptop"})[1], {"name": "laptop", "ip": "8.8.4.4", "alive": True, "connected": True})
-        self.assertEqual(self.post("/phone", {"name": "laptop"}, ip="1.0.0.1")[1], {"name": "laptop", "ip": "1.0.0.1", "alive": True, "connected": False})
-        self.assertTrue(self.post("/phone", {"name": "laptop"}, ip="1.1.1.1")[1]["connected"])  # Through the VPN.
+        self.assertEqual(self.post("/phone", {"name": "laptop"})[1], {"name": "laptop", "ip": "8.8.4.4", "alive": True, "connected": True, "vpn": "10.88.88.2", "via_gateway": False})
+        self.assertEqual(self.post("/phone", {"name": "laptop"}, ip="1.0.0.1")[1], {"name": "laptop", "ip": "1.0.0.1", "alive": True, "connected": False, "vpn": "10.88.88.2", "via_gateway": False})
+        through = self.post("/phone", {"name": "laptop"}, ip="1.1.1.1")[1]  # Through the VPN: the IP is that of the gateway.
+        self.assertEqual((through["connected"], through["via_gateway"], through["vpn"]), (True, True, "10.88.88.2"))
+        self.app.phones.egress = "1.0.0.9"  # The gateway may go out with another IP than that of its endpoint.
+        self.assertTrue(self.post("/phone", {"name": "laptop"}, ip="1.0.0.9")[1]["via_gateway"])
         def where(visitor, **body):
             data = self.post("/where", body, ip=visitor)[1]
             return data["vpn"], data["connected"], data["name"], data["ipv6"]
@@ -709,13 +712,41 @@ class WebTest(unittest.TestCase):
         self.assertEqual(state["punch"], URL + "/punch/2")
         self.assertEqual(self.post("/phone", {"name": "laptop"})[0], 200)  # The signed-in admin needs no code.
         new = self.post("/api/new-code", {"name": "laptop"})[1]["code"]
-        self.assertNotEqual(new, state["code"])
+        self.assertRegex(new, "^[a-z0-9]{8}$")
         self.assertEqual(self.post("/api/new-code", {"name": "nobody"})[0], 404)
         link = self.post("/api/new-qr", {"name": "laptop"})[1]["link"]
         self.assertRegex(link, "^%s/punch/2#[a-z0-9]{8}$" % re.escape(URL))
         self.assertFalse(link.endswith(new))
         self.cookie = "__Host-punch-laptop=" + new
         self.assertEqual(self.post("/phone", {"name": "laptop"})[0], 401)
+
+    def test_the_code_is_told_only_when_the_link_is_asked_for(self):
+        self.assertEqual(self.post("/api/punch-link", {"name": "laptop"})[0], 401)
+        self.login()
+        self.post("/enroll", {"code": self.link(), "public_key": NEW})
+        status, data = self.post("/api/punch-link", {"name": "laptop"})
+        code = files.load(self.path)["clients"]["laptop"]["punch_code"]
+        self.assertEqual((status, data), (200, {"link": "%s/punch/2#%s" % (URL, code)}))
+        for client in self.post("/api/status")[1]["clients"]:
+            self.assertNotIn("code", client)
+        self.assertNotIn(code.encode(), self.raw("POST", "/api/status", {})[1])
+        self.assertEqual([self.post("/api/punch-link", {"name": n})[0] for n in ("pc", "nobody", None, ["laptop"])], [409, 404, 404, 404])
+        new = self.post("/api/new-code", {"name": "laptop"})[1]["code"]
+        self.assertTrue(self.post("/api/punch-link", {"name": "laptop"})[1]["link"].endswith("#" + new))
+
+    def test_version(self):
+        self.login()
+        with open(os.path.join(web.ROOT, "VERSION")) as handle:
+            self.assertEqual(self.post("/api/status")[1]["version"], handle.read().strip())
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(web.version(folder), "")
+            for data, found in ((b"2.0.1\r\n", "2.0.1"), (b"", ""), (b"\xff\xfe", ""), (b"<b>1</b>", "")):
+                with open(os.path.join(folder, "VERSION"), "wb") as handle:
+                    handle.write(data)
+                self.assertEqual(web.version(folder), found)
+        with zipfile.ZipFile(io.BytesIO(web.windows_package({}))) as package:  # Beside the folder of the program, where it is looked for.
+            self.assertIn("LHT/program/VERSION", package.namelist())
+            self.assertIn("LHT/program/wgpunch/web.py", package.namelist())
 
     def test_page_and_headers(self):
         response, page = self.raw("GET", "/")

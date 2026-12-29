@@ -29,6 +29,19 @@ PARTS = ("wgpunch", "deploy", "windows", "Dockerfile", ".dockerignore", "compose
 SCRIPTS = {"windows.ps1", "docker.sh", "linux.sh"}
 
 
+def version(root=ROOT):
+    """The number of this release; empty when the file is missing or damaged."""
+    try:
+        with open(os.path.join(root, "VERSION"), encoding="utf-8") as handle:
+            text = handle.read(100).strip()
+    except (OSError, UnicodeError):
+        return ""
+    return text if re.fullmatch(r"[0-9A-Za-z.+-]{1,30}", text) else ""
+
+
+VERSION = version()  # Once: an upgrade starts the program again.
+
+
 def password_hash(password, salt=None):
     salt = salt or secrets.token_hex(16)
     digest = hashlib.scrypt(password.encode("utf-8"), salt=bytes.fromhex(salt), n=2 ** 14, r=8, p=1).hex()
@@ -365,7 +378,7 @@ class Web:
         client, private = self.peers.saved(name)
         settings = self.settings(name)
         conf = wireguard_conf(client, private, settings["internet"], settings["dns"])
-        return {"name": name, "conf": conf, "qr": self.draw(conf), "link": "%s#%s" % (self.punch_link(client["address"]), self.peers.punch_code(name))}
+        return {"name": name, "conf": conf, "qr": self.draw(conf), "link": self.coded_link(name)}
 
     def outline(self, name):
         """The configuration of a machine with the installed program. Its private key is only there."""
@@ -421,6 +434,13 @@ class Web:
 
     def punch_link(self, address):
         return "%s/punch/%s" % (self.app.config()["url"], address.split(",")[0].split("/")[0].rpartition(".")[2])
+
+    def coded_link(self, name):
+        """The punch link with the code in it, for a browser that does not have the code yet."""
+        client, address = self.peers.lookup(name), next((s["address"] for s in self.peers.status() if s["name"] == name), "")
+        if client.get("agent") or not address:
+            raise Refused(409, "Máy %s không dùng link punch" % name)
+        return "%s#%s" % (self.punch_link(address), self.peers.punch_code(name))
 
     def settings(self, name=None):
         """For new clients, or those of one client."""
@@ -496,8 +516,9 @@ class Web:
                 client["punch"] = None if client["agent"] or not client["address"] else self.punch_link(client["address"])
                 client["qr"] = bool(config["clients"].get(client["name"], {}).get("private_key"))
                 client["share"] = config["clients"].get(client["name"], {}).get("share", {}).get("user", "")
-                client["code"] = self.peers.punch_code(client["name"]) if client["punch"] else None
-            return {"interface": config["interface"], "endpoint": config["endpoint"], "username": self.username(), "otp": bool(config.get("otp_secret")), "now": int(time.time()), "clients": clients}
+            return {"interface": config["interface"], "endpoint": config["endpoint"], "username": self.username(), "otp": bool(config.get("otp_secret")), "now": int(time.time()), "version": VERSION, "clients": clients}
+        if path == "/api/punch-link":
+            return {"link": self.coded_link(data.get("name"))}
         if path == "/api/otp-new":
             return self.otp_start()
         if path == "/api/link":

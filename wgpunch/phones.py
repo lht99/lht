@@ -138,9 +138,12 @@ class Phones:
         alive = self.alive(key, state)
         if self.quiet(key) and not self.own(ip):
             self.app.puncher.start(name, key, "%s:%d" % (ip, client["listen_port"]), ATTEMPTS)
+        # "vpn": its address in the VPN, which a punch does not change. "via_gateway": "ip" is that of the gateway, not of the visitor.
         # "alive" without a match: it has just changed networks, or its provider uses another IP for UDP.
         # The first turns quiet within 30 seconds, so the page waits a little longer before it believes it.
-        return {"name": name, "ip": ip, "alive": alive, "connected": alive and (self.own(ip) or state["endpoint"].rpartition(":")[0] == ip)}
+        own = self.own(ip)
+        return {"name": name, "ip": ip, "alive": alive, "connected": alive and (own or state["endpoint"].rpartition(":")[0] == ip),
+                "vpn": state["address"].split(",")[0].split("/")[0], "via_gateway": own}
 
     def where(self, who, ip):
         """For the page that shows the IP. Sends nothing."""
