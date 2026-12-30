@@ -552,6 +552,9 @@ class Web:
         if path == "/api/new-code":
             self.peers.lookup(data.get("name"))
             return {"code": self.peers.punch_code(data["name"], new=True)}
+        if path == "/api/forget-key":
+            self.peers.forget_key(data.get("name"))
+            return {"ok": True}
         if path == "/api/new-qr":
             return self.phone(data.get("name"), again=True)
         if path == "/api/gateway-compose":

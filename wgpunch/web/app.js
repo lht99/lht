@@ -519,7 +519,7 @@ function connectTab(c) {
       el("p", "Khóa riêng chỉ nằm trên máy đó, nên file này để xem hoặc đối chiếu, không dùng để kết nối máy khác.", "muted"));
     return box;
   }
-  const lost = "Máy này tạo từ bản cũ nên chưa có QR. Mở tab Nâng cao, bấm Cấp QR mới một lần rồi quét lại.";
+  const lost = "Gateway không lưu khóa của máy này nên không có QR. Máy đang dùng vẫn kết nối bình thường. Cần QR thì mở tab Nâng cao, bấm Cấp QR mới rồi quét lại.";
   const showQr = async () => { const r = await call("qr", { name: c.name }); if (box.isConnected) out.replaceChildren(wireguard(r, false)); };
   const mark = () => qr.setAttribute("aria-expanded", out.hasChildNodes());
   const qr = bigButton("QR", "Bấm để hiện hoặc ẩn", attempt(async () => {
@@ -573,6 +573,12 @@ function moreTab(c) {
     await call("new-qr", { name: c.name }); await refresh();
     if (opened?.name === c.name) drawTab("connect");
     toast("Đã cấp QR mới. Bấm QR rồi quét lại trên máy đó.");
+  })));
+  if (!c.agent && c.qr) box.append(part("Xóa khóa khỏi gateway", "Sau khi đã quét QR, để không ai lấy được khóa từ gateway.", action("Xóa khóa", "plain", async () => {
+    if (!await ask(`Xóa khóa của ${c.name} khỏi gateway?`, "Chỉ làm khi máy đã quét QR và kết nối được: máy vẫn dùng bình thường, nhưng không xem lại được QR hay file .conf, và tài khoản chia sẻ của máy này bị xóa. Bản sao lưu đã tải trước đó vẫn còn khóa.", "Xóa khóa")) return;
+    await call("forget-key", { name: c.name }); await refresh();
+    if (opened?.name === c.name) drawTab("more");
+    toast("Đã xóa khóa khỏi gateway.");
   })));
   box.append(part("Xóa máy", "Không hoàn tác được.", action("Xóa", "danger", async () => {
     if (!await ask(`Xóa ${c.name}?`, "Máy mất VPN ngay và khóa của nó bị xóa hẳn. Muốn dùng lại phải thêm mới và cài lại từ đầu.", "Xóa máy")) return;

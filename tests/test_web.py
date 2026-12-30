@@ -265,6 +265,21 @@ class WebTest(unittest.TestCase):
         self.cookie = "__Host-punch-phone=" + data["link"].split("#")[1]
         self.assertEqual(self.post("/api/qr", {"name": "phone"})[0], 401)  # The punch code opens nothing else.
 
+    def test_key_is_forgotten_on_request(self):
+        self.assertEqual(self.post("/api/forget-key", {"name": "phone"})[0], 401)
+        self.login()
+        self.post("/api/phone", {"name": "phone"})
+        self.post("/api/share", {"name": "phone", "user": "friend"})
+        allowed, text = dict(self.wg.allowed), self.text()
+        self.assertEqual(self.post("/api/forget-key", {"name": "phone"})[0], 200)
+        client = files.load(self.path)["clients"]["phone"]
+        self.assertFalse({"private_key", "share"} & set(client))
+        self.assertEqual((self.wg.allowed, self.text()), (allowed, text))  # The device goes on.
+        self.assertEqual((self.post("/api/qr", {"name": "phone"})[0], self.post("/api/punch-link", {"name": "phone"})[0]), (409, 200))
+        self.assertNotIn('"private_key": "PRIVATE"', json.dumps(self.post("/api/backup")[1]["clients"]))
+        self.assertEqual([self.post("/api/forget-key", {"name": n})[0] for n in ("phone", "nobody", None)], [409, 404, 404])
+        self.assertEqual(self.post("/api/new-qr", {"name": "phone"})[0], 200)
+
     def test_new_qr_keeps_address_and_cuts_the_old_key(self):
         self.login()
         links = {c["name"]: c["punch"] for c in self.post("/api/status")[1]["clients"]}

@@ -292,6 +292,17 @@ class Peers:
             files.save(self.app.config_path, config)
             return dict(result, token=token)
 
+    def forget_key(self, name):
+        """The device keeps its key; here nobody can read or show it any more."""
+        with self.lock:
+            self.lookup(name)
+            config = files.load(self.app.config_path)
+            client = config["clients"][name]
+            if client.pop("private_key", None) is None:
+                raise Refused(409, "Gateway không lưu khóa của máy này")
+            client.pop("share", None)  # That page shows the QR code.
+            files.save(self.app.config_path, config)
+
     def saved(self, name):
         """(description, private key) of a phone whose key was made here."""
         client = self.lookup(name)

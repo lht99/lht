@@ -139,6 +139,9 @@ Máy, khóa và cấu hình được giữ nguyên. Xem số phiên bản đang 
 - Trang quản trị chỉ nghe ở `127.0.0.1`, bên ngoài phải đi qua Cloudflare Tunnel.
 - Nên bật mã OTP, và khóa trang quản trị bằng [Cloudflare Access](HUONG-DAN-DOCKER.md#khóa-trang-quản-trị-bằng-cloudflare-access).
 - Khóa VPN nằm trong volume `lht-state`. Đừng gửi volume hay file sao lưu cho người khác.
+- Không muốn gateway giữ khóa của điện thoại: quét QR xong, bấm **Nâng cao → Xóa khóa khỏi gateway**.
+- Muốn tự quyết định lúc nâng cấp thay cho `latest`: [ghim một bản](HUONG-DAN-DOCKER.md#ghim-một-bản).
+- Phát hiện lỗ hổng: báo riêng theo [SECURITY.md](SECURITY.md), đừng mở issue công khai.
 
 ## Xem thêm
 

@@ -85,6 +85,15 @@ xóa nó là mất toàn bộ máy và cấu hình.
 
 Hai bản trên một máy: đổi `container_name`, tên volume (`name: lht-state`) và `WG_NAME`; hai gateway còn phải khác `HTTP_PORT`, `UDP_PORT`, `NETWORK`.
 
+## Ghim một bản
+
+Tag `latest` tiện nhưng tự nhận mọi bản mới. Muốn tự quyết định lúc nâng cấp thì đổi dòng `image` trong stack thành số bản kèm digest, và bỏ dòng `pull_policy`:
+
+    image: lht99/lhtpunch:<số bản>@sha256:<digest>
+
+Digest nằm ở trang [Tags](https://hub.docker.com/r/lht99/lhtpunch/tags) của Docker Hub, hoặc chạy `docker buildx imagetools inspect lht99/lhtpunch:<số bản>`. Có digest thì image không thể bị
+thay bằng bản khác dù cùng số. Đổi lại bạn phải tự nâng cấp khi có bản vá.
+
 ## Gỡ gateway
 
 Xóa stack, chạy `sudo ip link del lht`, rồi `sudo docker volume rm lht-state` để xóa dữ liệu. Có `/opt/lht` thì xóa luôn.
@@ -94,6 +103,8 @@ Xóa stack, chạy `sudo ip link del lht`, rồi `sudo docker volume rm lht-stat
 - Gateway chỉ nghe ở 127.0.0.1. Nên bật OTP và khóa trang quản trị bằng Cloudflare Access.
 - Ai vào được trang quản trị thì thêm được máy và xem được khóa trong các mã QR.
 - Client cài tự động giữ khóa trên chính máy đó, gateway không lưu.
+- Khóa của điện thoại được lưu để hiện lại QR. Quét xong muốn không lưu nữa: bấm tên máy → **Nâng cao → Xóa khóa khỏi gateway**. Bản sao lưu đã tải trước đó vẫn còn khóa.
+- Báo lỗ hổng: xem [SECURITY.md](SECURITY.md).
 
 ## Phát hành (cho người giữ mã nguồn)
 

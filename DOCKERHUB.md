@@ -81,7 +81,7 @@ Portainer: mở stack → **Update the stack**, bật **Re-pull image**. Dòng l
 ## Tag
 
 - `latest`: bản mới nhất, nên dùng.
-- `1.7.6`, `1.7.5`…: cố định một bản.
+- `1.7.7`, `1.7.6`…: cố định một bản.
 
 Chạy trên Intel/AMD (`linux/amd64`) và ARM 64-bit (`linux/arm64`). Cũng có ở `ghcr.io/lht99/lhtpunch`.
 

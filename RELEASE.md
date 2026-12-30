@@ -54,14 +54,14 @@ Không kết nối được? Cho phép **UDP 51888** vào máy chủ, hoặc th�
 
 ## Mới trong bản này
 
-**Phát hiện mất kết nối bằng ping:** máy cài LHTunnel (Docker, Linux, Windows) ping song song gateway và Internet.
+**Xóa khóa điện thoại khỏi gateway:** quét QR xong, bấm tên máy → **Nâng cao → Xóa khóa khỏi gateway**. Máy vẫn kết nối bình thường, nhưng không ai lấy được khóa từ gateway nữa.
 
-- Gateway không trả lời khoảng 15 giây thì tự nối lại ngay (trước phải chờ gần 3 phút).
-- Gateway trả lời nhưng không có Internet thì báo trong log, trên trang client Windows và ở chi tiết máy trên trang quản trị. Máy không tự ra mạng ngoài VPN, nên không lộ IP thật.
-- Gateway chặn ping (Windows thường chặn) thì hoạt động như bản trước.
+- Không xem lại được QR và file `.conf` của máy đó, tài khoản chia sẻ của nó bị xóa. Cần lại thì bấm **Cấp QR mới**.
+- Bản sao lưu đã tải trước đó vẫn còn khóa.
+- Không bấm thì mọi thứ như cũ.
 
-Bản 1.7.5: chuyển về gateway nhanh hơn khi hai máy mất đường nối thẳng, khoảng 20 giây.
+**Nguồn image chặt hơn:** image Python nền được ghim theo digest. Có hướng dẫn [ghim một bản](https://github.com/lht99/lhtpunch/blob/main/HUONG-DAN-DOCKER.md#ghim-một-bản) và cách [báo lỗ hổng](https://github.com/lht99/lhtpunch/blob/main/SECURITY.md).
 
-Cập nhật gateway và các máy cài LHTunnel để có tính năng này. Máy, khóa và link cũ không đổi.
+Chỉ cần cập nhật gateway. Máy, khóa và link cũ không đổi.
 
 Hướng dẫn đầy đủ: [README](https://github.com/lht99/lhtpunch#readme)
